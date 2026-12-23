@@ -237,12 +237,6 @@ CSS_EXTRA = """<style>
   margin:4px 0 10px; color:#1F5B3A; font-weight:600; }
 .meta-card b { font-family:'Fredoka', sans-serif; }
 .aviso { font-size:.95rem; line-height:1.5; }
-.agua { background:#fff; border:1px solid #DCE9DA; border-radius:18px; padding:12px 16px; margin:4px 0 8px; }
-.agua .a-top { color:#1F5B3A; display:flex; justify-content:space-between; flex-wrap:wrap; gap:6px; }
-.agua .a-msg { color:#1F6B3E; font-weight:600; font-size:.9rem; }
-.agua .gotas { display:flex; flex-wrap:wrap; gap:4px; margin-top:8px; font-size:22px; }
-.agua .gota { filter:grayscale(1); opacity:.28; }
-.agua .gota.llena { filter:none; opacity:1; }
 .logros { background:#fff; border:1px solid #DCE9DA; border-radius:18px; padding:14px 16px; margin:10px 0; }
 .logros .l-top { color:#1F5B3A; margin-bottom:10px; }
 .insignias { display:flex; flex-wrap:wrap; gap:10px; }
@@ -379,17 +373,19 @@ section.main, .main, [role="tabpanel"], [data-baseweb="tab-panel"] {
   display:flex; align-items:center; justify-content:center; font-style:normal; font-size:12px; line-height:1; color:#fff; }
 .cuadro-n { font-size:1.45rem; font-weight:600; line-height:1.15; color:#1D3327; }
 .cuadro-t { font-size:.98rem; line-height:1.3; color:#1D3327; }
-.st-key-cuadro_agua, .st-key-cuadro_cita { border-radius:26px; padding:14px 14px 12px; gap:.5rem; height:100%; }
+.st-key-cuadro_agua, .st-key-cuadro_cita { border-radius:26px; padding:16px 18px; gap:.6rem; }
 .st-key-cuadro_agua { background:#D9EEFA; }
 .st-key-cuadro_cita { background:#FFF0B8; }
-.st-key-cuadro_agua .stButton > button { background:#15628F !important; border-color:#15628F !important; color:#fff !important; }
-.st-key-cuadro_agua .st-key-menos_agua button { background:transparent !important; border-color:transparent !important; color:#15506F !important; min-height:0; padding:.1rem; }
+.st-key-cuadro_agua .stButton > button { background:#15628F !important; border-color:#15628F !important; color:#fff !important; padding:.4rem .3rem; }
+.st-key-cuadro_agua .st-key-agua_meta button { background:#FFFFFF !important; border-color:#15628F !important; color:#15506F !important; }
+.st-key-cuadro_agua .st-key-agua_menos button { background:transparent !important; border-color:transparent !important; color:#15506F !important; min-height:0; }
 .st-key-cuadro_cita .stButton > button { background:#1D3327 !important; border-color:#1D3327 !important; color:#fff !important; }
 .st-key-cuadro_agua .stButton button *, .st-key-cuadro_cita .stButton button * { color:inherit !important; }
-.st-key-par_inicio [data-testid="stHorizontalBlock"] { flex-wrap:nowrap !important; gap:12px !important; align-items:stretch !important; }
-.st-key-par_inicio [data-testid="stColumn"] { min-width:0 !important; flex:1 1 0 !important; }
-.st-key-par_inicio [data-testid="stColumn"] > div { height:100%; }
-.st-key-par_inicio [data-testid="stColumn"] > div > div { flex:1; }
+.st-key-cuadro_agua [data-testid="stHorizontalBlock"], .st-key-cuadro_cita [data-testid="stHorizontalBlock"] {
+  flex-wrap:nowrap !important; gap:8px !important; align-items:center !important; }
+.st-key-cuadro_agua [data-testid="stColumn"], .st-key-cuadro_cita [data-testid="stColumn"] { min-width:0 !important; flex:1 1 0 !important; }
+.agua-barra { background:#FFFFFF; height:14px; border-radius:999px; overflow:hidden; margin-top:10px; }
+.agua-barra div { background:#2F8FC4; height:100%; border-radius:999px; }
 .frutas { display:flex; justify-content:center; gap:10px; margin:0 0 6px; }
 .nivel { display:flex; align-items:center; gap:14px; background:#DDEFD8; border-radius:24px; padding:16px 18px; margin:2px 0 10px; color:#1D3327; }
 .nivel i { font-style:normal; font-size:2.3rem; line-height:1; }
@@ -498,7 +494,7 @@ HOJAS_NUEVAS = {
     "Bloqueos": ["fecha", "hora", "motivo"],
     "NotasPrivadas": ["id_paciente", "fecha", "nota"],
     "Registro": ["id_paciente", "fecha", "comida", "kcal"],
-    "Agua": ["id_paciente", "fecha", "vasos"],
+    "Agua": ["id_paciente", "fecha", "vasos", "ml"],
     "Pagos": ["id_pago", "id_paciente", "fecha", "monto", "metodo", "concepto", "id_cita"],
 }
 
@@ -1386,23 +1382,23 @@ def kcal_dia_de(m: pd.DataFrame):
     return total or None
 
 
+ML_VASO = 250  # para convertir lo que ya estaba registrado en vasos
+
+
 def meta_agua_menu(m: pd.DataFrame):
-    """Vasos al día según el cuadro 'Consumo de agua' (ej. '2.8 litros (11 vasos aprox.)')."""
+    """Meta en ml según el cuadro 'Consumo de agua' (ej. '2.8 litros (11 vasos aprox.)' -> 2800)."""
     if m is None or m.empty:
         return None
     m = menu_limpio(m)
     texto = sin_acentos(texto_de(m[m["comida"] == "Agua"]))
-    if not texto:
-        return None
-    v = re.search(r"(\d+)\s*vasos?", texto)
-    if v:
-        n = int(v.group(1))
-    else:
-        lt = re.search(r"(\d+(?:[.,]\d+)?)\s*(?:l\b|lt|litro)", texto)
-        if not lt:
-            return None
-        n = round(float(lt.group(1).replace(",", ".")) / 0.25)
-    return n if 1 <= n <= 30 else None
+    for patron, factor in ((r"(\d+(?:[.,]\d+)?)\s*(?:litros?|lts?|l)\b", 1000), (r"(\d{3,5})\s*ml\b", 1),
+                           (r"(\d+)\s*vasos?", ML_VASO)):
+        v = re.search(patron, texto)
+        if v:
+            ml = round(float(v.group(1).replace(",", ".")) * factor)
+            if 250 <= ml <= 8000:
+                return ml
+    return None
 
 
 def comidas_del_dia(m: pd.DataFrame, dia: str) -> list[str]:
@@ -1684,29 +1680,44 @@ def edad_de(fecha_nac):
 
 
 def meta_agua_de(p) -> int:
+    """Meta de la ficha, en ml. Las fichas anteriores la tienen en vasos (números chicos)."""
     v = numero(p.get("meta_agua", ""))
-    return int(v) if v else 8
+    if not v:
+        return 2000
+    return int(v * ML_VASO) if v <= 30 else int(v)
 
 
-def vasos_de(pid: str, fecha: str) -> int:
+def en_ml(agua: pd.DataFrame) -> pd.Series:
+    """Los ml de cada renglón; los días anotados en vasos se convierten."""
+    vasos = pd.to_numeric(agua["vasos"], errors="coerce") if "vasos" in agua else pd.Series(0.0, index=agua.index)
+    ml = pd.to_numeric(agua["ml"], errors="coerce") if "ml" in agua else pd.Series(float("nan"), index=agua.index)
+    return ml.astype(float).fillna(vasos.astype(float) * ML_VASO).fillna(0)
+
+
+def agua_de(pid: str, fecha: str) -> int:
     agua = leer("Agua")
     if agua.empty:
         return 0
     agua = agua[(agua["id_paciente"] == pid) & (agua["fecha"].apply(fecha_iso) == fecha)]
-    v = pd.to_numeric(agua["vasos"], errors="coerce").dropna()
-    return int(v.max()) if not v.empty else 0
+    return int(en_ml(agua).max()) if not agua.empty else 0
 
 
-def guardar_vasos(pid: str, fecha: str, vasos: int):
-    """Actualiza el número del día (1 llamada); si es el primer vaso del día, agrega la fila."""
+def guardar_agua(pid: str, fecha: str, ml: int):
+    """Actualiza los ml del día; si es lo primero del día, agrega el renglón."""
+    ml = max(int(ml), 0)
     agua = leer("Agua")
     if not agua.empty:
         filas = agua.index[(agua["id_paciente"] == pid) & (agua["fecha"].apply(fecha_iso) == fecha)]
         if len(filas):
-            actualizar_celda("Agua", int(filas[0]), "vasos", max(vasos, 0))
+            actualizar_celda("Agua", int(filas[0]), "ml", ml)
             return
-    if vasos > 0:
-        agregar_filas("Agua", [{"id_paciente": pid, "fecha": fecha, "vasos": vasos}])
+    if ml > 0:
+        agregar_filas("Agua", [{"id_paciente": pid, "fecha": fecha, "ml": ml}])
+
+
+def ml_texto(ml: int) -> str:
+    """750 -> '750 ml', 1500 -> '1.5 L'."""
+    return f"{ml} ml" if ml < 1000 else f"{ml / 1000:.2f}".rstrip("0").rstrip(".") + " L"
 
 
 def dias_cumplidos(pid: str) -> set:
@@ -1763,8 +1774,10 @@ def dias_con_agua(pid: str, meta: int) -> int:
     if agua.empty:
         return 0
     a = agua[agua["id_paciente"] == pid].copy()
-    a["vasos"] = pd.to_numeric(a["vasos"], errors="coerce").fillna(0)
-    return int(a.loc[a["vasos"] >= meta, "fecha"].apply(fecha_iso).nunique())
+    if a.empty:
+        return 0
+    # Con 5% de margen, por los días que se anotaron en vasos (no todos los vasos son de 250 ml)
+    return int(a.loc[en_ml(a) >= meta * 0.95, "fecha"].apply(fecha_iso).nunique())
 
 
 def barra_html(avance: int, meta: int) -> str:
@@ -2013,7 +2026,7 @@ def datos_tarjeta(pid: str, p: dict) -> dict:
     d["comidas"] = int((registro["id_paciente"] == pid).sum()) if not registro.empty else 0
     agua = leer("Agua")
     if not agua.empty:
-        d["vasos"] = int(pd.to_numeric(agua.loc[agua["id_paciente"] == pid, "vasos"], errors="coerce").fillna(0).sum())
+        d["agua"] = int(en_ml(agua[agua["id_paciente"] == pid]).sum())
     citas = citas_limpias(leer("Citas"))
     d["consultas"] = int(((citas["id_paciente"] == pid) & (citas["estado"] == "atendida")).sum())
     return d
@@ -2109,8 +2122,8 @@ def tarjeta_png(d: dict, paleta: str, resultados: tuple) -> bytes:
         filas.append(("Racha más larga", f"{d['racha_mejor']} días"))
     if d.get("comidas"):
         filas.append(("Comidas cumplidas", f"{d['comidas']}"))
-    if d.get("vasos"):
-        filas.append(("Vasos de agua", f"{d['vasos']}"))
+    if d.get("agua"):
+        filas.append(("Agua que he tomado", ml_texto(round(d["agua"], -2) if d["agua"] >= 1000 else d["agua"])))
     if d.get("consultas"):
         filas.append(("Consultas", f"{d['consultas']}"))
     if d.get("dias_plan"):
@@ -2414,28 +2427,48 @@ def al_marcar(pid: str, fecha: str, comida: str):
     return marcar
 
 
+def anotar_agua(pid: str, fecha: str, antes: int, ahora_ml: int):
+    st.session_state.setdefault("agua_antes", []).append((fecha, antes))
+    guardar_agua(pid, fecha, ahora_ml)
+
+
+def deshacer_agua(pid: str, fecha: str):
+    historial = st.session_state.get("agua_antes", [])
+    if historial and historial[-1][0] == fecha:
+        guardar_agua(pid, fecha, historial.pop()[1])
+
+
 def cuadro_agua(pid: str, fecha: str, meta: int):
-    vasos = vasos_de(pid, fecha)
+    ml = agua_de(pid, fecha)
+    cumplida = ml >= meta
     with st.container(key="cuadro_agua"):
-        st.html(f'<div class="cuadro-n">{vasos} de {meta}</div>'
-                f'<div class="cuadro-t">{"¡meta de agua cumplida!" if vasos >= meta else "vasos de agua"}</div>')
-        if st.button("Agregar uno", key="mas_agua", width="stretch"):
-            guardar_vasos(pid, fecha, vasos + 1)
-            st.rerun()
-        if vasos and st.button("Quitar uno", key="menos_agua", width="stretch"):
-            guardar_vasos(pid, fecha, vasos - 1)
-            st.rerun()
+        st.html(f'<div class="cuadro-n">{ml_texto(ml)} de {ml_texto(meta)}</div>'
+                f'<div class="cuadro-t">{"¡Cumpliste tu meta de agua!" if cumplida else "de agua hoy"}</div>'
+                f'<div class="agua-barra"><div style="width:{min(100, round(ml / meta * 100))}%"></div></div>')
+        if not cumplida:
+            for col, cantidad in zip(st.columns(3), (250, 500, 1000)):
+                col.button(f"+ {ml_texto(cantidad)}", key=f"agua_{cantidad}", width="stretch",
+                           on_click=anotar_agua, args=(pid, fecha, ml, ml + cantidad))
+            st.button("Ya cumplí mi meta", key="agua_meta", width="stretch",
+                      on_click=anotar_agua, args=(pid, fecha, ml, meta))
+        if any(f == fecha for f, _ in st.session_state.get("agua_antes", [])[-1:]):
+            st.button("Deshacer lo último", key="agua_menos", width="stretch", on_click=deshacer_agua, args=(pid, fecha))
+        elif ml:
+            st.button("Quitar 250 ml", key="agua_menos", width="stretch",
+                      on_click=guardar_agua, args=(pid, fecha, ml - 250))
 
 
 def cuadro_cita(proxima: pd.DataFrame):
+    if proxima.empty:
+        titulo, detalle = "Tu cita", "aún no agendas"
+    else:
+        c = proxima.iloc[0]
+        titulo = f'{DIAS[c["inicio"].weekday()][:3]} {c["inicio"].day} {MESES[c["inicio"].month - 1]}'
+        detalle = f'tu cita, {c["hora"]}'
     with st.container(key="cuadro_cita"):
-        if proxima.empty:
-            st.html('<div class="cuadro-n">Tu cita</div><div class="cuadro-t">aún no agendas</div>')
-        else:
-            c = proxima.iloc[0]
-            st.html(f'<div class="cuadro-n">{DIAS[c["inicio"].weekday()][:3]} {c["inicio"].day} {MESES[c["inicio"].month - 1]}</div>'
-                    f'<div class="cuadro-t">tu cita, {c["hora"]}</div>')
-        st.button("Agendar" if proxima.empty else "Ver cita", key="ir_citas", width="stretch", on_click=ir_a, args=("Citas",))
+        izq, der = st.columns(2)
+        izq.html(f'<div class="cuadro-n">{titulo}</div><div class="cuadro-t">{detalle}</div>')
+        der.button("Agendar" if proxima.empty else "Ver cita", key="ir_citas", width="stretch", on_click=ir_a, args=("Citas",))
 
 
 def ir_a(seccion: str, tarjeta: str = ""):
@@ -2514,12 +2547,8 @@ def pac_inicio(p: dict, pid: str, ahora: datetime):
         vacio("🍽️", "Tu nutrióloga aún no te ha asignado un menú.")
 
     proxima = proximas_de(pid, citas_limpias(leer("Citas")), ahora)
-    with st.container(key="par_inicio"):
-        izq, der = st.columns(2)
-        with izq:
-            cuadro_agua(pid, hoy_iso, meta_agua_menu(m) or meta_agua_de(p))
-        with der:
-            cuadro_cita(proxima)
+    cuadro_agua(pid, hoy_iso, meta_agua_menu(m) or meta_agua_de(p))
+    cuadro_cita(proxima)
     if tarjetas:
         st.button(":material/photo_camera: Crear mi tarjeta para Instagram", key="ir_tarjetas", type="primary",
                   width="stretch", on_click=ir_a, args=("Logros",))
@@ -3401,7 +3430,7 @@ def panel_nutriologa():
                     max_value=ahora_mx(), format="DD/MM/YYYY",
                 )
                 estatura = c6.number_input("Estatura (m)", min_value=0.0, max_value=2.5, step=0.01, value=None)
-                meta_agua = c7.number_input("Vasos de agua al día", min_value=1, max_value=20, value=8)
+                meta_agua = c7.number_input("Agua al día (ml)", min_value=250, max_value=8000, step=250, value=2000)
                 pwd = st.text_input("Contraseña temporal", type="password")
                 guardar = st.form_submit_button("Guardar paciente", type="primary")
             if guardar:
@@ -3460,8 +3489,8 @@ def panel_nutriologa():
                         value=numero(fila_p.get("meta_peso", "")),
                     )
                     agua_n = d6.number_input(
-                        "Vasos de agua al día", min_value=1, max_value=20,
-                        value=int(numero(fila_p.get("meta_agua", "")) or 8),
+                        "Agua al día (ml)", min_value=250, max_value=8000, step=250,
+                        value=min(max(meta_agua_de(fila_p), 250), 8000),
                     )
                     guardar_datos = st.form_submit_button("Guardar datos", type="primary")
                 if guardar_datos:
@@ -3667,9 +3696,9 @@ def panel_nutriologa():
                     help="Deja la semana en blanco para escribir un menú nuevo desde cero",
                 )
 
-                vasos_meta = meta_agua_menu(pd.DataFrame(filas)) if filas else None
-                if vasos_meta:
-                    st.caption(f"💧 Meta de agua de la paciente en la app: **{vasos_meta} vasos** al día")
+                agua_meta = meta_agua_menu(pd.DataFrame(filas)) if filas else None
+                if agua_meta:
+                    st.caption(f"💧 Meta de agua de la paciente en la app: **{ml_texto(agua_meta)}** al día")
 
                 with st.expander("👀 Vista previa (como lo verá la paciente)"):
                     if filas:
