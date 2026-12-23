@@ -23,7 +23,7 @@ if getattr(rec, "VERSION", 0) != 1:  # quedó en memoria una versión vieja: se 
     rec = importlib.reload(rec)
 try:
     import tarjetas
-    if getattr(tarjetas, "VERSION", 0) != 2:
+    if getattr(tarjetas, "VERSION", 0) != 3:
         tarjetas = importlib.reload(tarjetas)
 except Exception:
     tarjetas = None  # si falta tarjetas.py la app funciona igual, solo sin las tarjetas con foto y calendario
@@ -2835,7 +2835,7 @@ def piezas_calendario(nombre, anio, mes, fechas, disponibles, version):
 
 @st.fragment  # cambiar de tarjeta, mes o color solo vuelve a cargar esta parte, no toda la página
 def compartir(p: dict, pid: str, c: dict):
-    opciones = (["Con mi foto", "Mi mes"] if tarjetas and c["total"] else []) + ["Mi progreso"]
+    opciones = (["Mi cambio físico", "Mi mes"] if tarjetas and c["total"] else []) + ["Mi progreso"]
     cual = opciones[0]
     if len(opciones) > 1:
         cual = st.radio("Tarjeta", opciones, horizontal=True, width="stretch",
@@ -2855,7 +2855,6 @@ def compartir(p: dict, pid: str, c: dict):
                      f"mi_plan_{MESES_LARGOS[mes - 1]}_{anio}.png", pid)
         return
 
-    st.caption("Usa una foto de tu platillo o tuya. La foto no sale de tu celular.")
     dia = c["dias"][-1]  # el último día cumplido, para que los números coincidan con la fecha
     mes = MESES_LARGOS[dia.month - 1]
     fecha = {"corta": f"{DIAS[dia.weekday()][:3]} {dia.day} de {mes}", "mini": f"{dia.day} {MESES[dia.month - 1]}",

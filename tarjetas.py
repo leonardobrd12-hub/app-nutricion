@@ -14,7 +14,7 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont, ImageOps
 
-VERSION = 2  # app.py revisa este número para no quedarse con una versión vieja en memoria
+VERSION = 3  # app.py revisa este número para no quedarse con una versión vieja en memoria
 ANCHO, ALTO = 1080, 1920
 VERDE, CREMA, MENTA = "#2F4A34", "#F7F5EF", "#CFE6D5"
 SUAVE, GRIS, LINEA = "#4F6B57", "#6B7A70", "#5E8B6C"
@@ -422,11 +422,22 @@ font:inherit;font-size:13px;font-weight:700;cursor:pointer;-webkit-appearance:no
 font-size:14.5px;cursor:pointer;-webkit-appearance:none;touch-action:manipulation}
 .r button[aria-pressed=true]{background:#DDEFD8;border-color:#1F6B3E;font-weight:600}
 .r button:focus-visible{outline:3px solid #7FA88A;outline-offset:2px}
+.t{display:flex;gap:8px;position:relative}
+.t #l{flex:1}
+.t #q{flex:none;width:48px;padding:0;font-size:19px}
+#h{text-align:left;background:#EFF6EC;border-radius:18px;padding:12px 16px;margin:0 0 10px;font-size:14.5px;line-height:1.4;color:#1D3327}
+#h ol{margin:0;padding-left:20px}
+#h li+li{margin-top:5px}
 #a{font-size:13px;color:#4F6B57;min-height:36px;margin:0}
 </style>
 <div class="r" id="r" hidden><p id="rt">¿Quieres agregar tus resultados?</p><div id="rb" role="group" aria-labelledby="rt"></div>
 <p class="n" id="rn" role="status"></p></div>
-<input type="file" id="f" accept="image/*"><label class="b" for="f" id="l">Tomar o elegir foto</label>
+<div class="t" id="t"><input type="file" id="f" accept="image/*"><label class="b" for="f" id="l">Tomar o elegir foto</label>
+<button type="button" class="b c" id="q" aria-expanded="false" aria-controls="h" aria-label="Ayuda para poner tu foto">?</button></div>
+<div id="h" hidden><ol><li>Toca <b>Tomar o elegir foto</b> y usa la cámara o tu galería.</li>
+<li>Muévela con un dedo. Con dos dedos la acercas o alejas.</li>
+<li>Elige el diseño y, si quieres, tus resultados.</li>
+<li>Toca <b>Compartir</b> y elige Instagram.</li></ol></div>
 <div class="e" id="e" role="group" aria-label="Diseño de la tarjeta"></div>
 <canvas id="v" width="1080" height="1920" tabindex="0" aria-label="Vista previa de tu tarjeta. Con foto, muévela con el dedo o las flechas."></canvas>
 <label class="z" id="zl">Acercar <input type="range" id="z" min="1" max="3" step="any" value="1" disabled></label>
@@ -500,8 +511,13 @@ estilos.forEach(s => {
   $("e").appendChild(b);
 });
 if (conFoto && memoria.estilo) { const i = estilos.findIndex(s => s.nombre === memoria.estilo); if (i > 0) $("e").children[i].click(); }
-if (!conFoto) { $("l").hidden = $("f").hidden = $("zl").hidden = true; v.setAttribute("aria-label", "Vista previa de tu tarjeta"); di(""); }
+if (!conFoto) { $("t").hidden = $("zl").hidden = true; v.setAttribute("aria-label", "Vista previa de tu tarjeta"); di(""); }
 $("e").hidden = estilos.length < 2;
+$("q").addEventListener("click", () => {
+  const abrir = $("h").hidden;
+  $("h").hidden = !abrir; $("q").setAttribute("aria-expanded", abrir); $("q").textContent = abrir ? "×" : "?";
+  $("q").setAttribute("aria-label", abrir ? "Cerrar ayuda" : "Ayuda para poner tu foto");
+});
 datos.resultados.forEach(r => {
   if (r.claro) { r.iClaro = imagen(r.claro); r.iOscuro = imagen(r.oscuro); }
   if (r.grande) { r.iGrande = imagen(r.grande); r.iFila = imagen(r.fila); }
@@ -523,7 +539,7 @@ if (datos.resultados.length) { $("r").hidden = false; marca(); }
 cambia();
 function conLaFoto() {
   $("z").disabled = false; v.className = "lista"; $("l").textContent = "Cambiar foto";
-  di("Toca la foto y muévela con un dedo. Con dos dedos la acercas o alejas."); cambia();
+  di("Muévela con un dedo; con dos la acercas."); cambia();
 }
 if (conFoto && memoria.foto) {  // regresó de otra tarjeta: su foto sigue aquí
   const i = new Image();
