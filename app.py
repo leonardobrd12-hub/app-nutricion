@@ -441,6 +441,17 @@ section.main, .main, [role="tabpanel"], [data-baseweb="tab-panel"] {
 .medalla b { display:block; font-size:.84rem; line-height:1.25; color:#1F5B3A; }
 .medalla.falta { background:transparent; border-color:#DCE9DA; }
 .medalla.falta i { filter:grayscale(1); opacity:.45; }
+/* Lo que el navegador llena solo (código y contraseña guardados) usa los colores de la app */
+input:-webkit-autofill, input:-webkit-autofill:hover, input:-webkit-autofill:focus, textarea:-webkit-autofill {
+  -webkit-box-shadow:0 0 0 1000px #FFFFFF inset !important; box-shadow:0 0 0 1000px #FFFFFF inset !important;
+  -webkit-text-fill-color:#1D3327 !important; caret-color:#1D3327 !important; }
+[data-testid$="RootElement"], [data-testid="stNumberInputContainer"] {
+  background-color:#FFFFFF !important; border-color:#C9DCC6 !important; border-radius:14px !important; overflow:hidden; }
+[data-testid$="RootElement"] input, [data-testid$="RootElement"] textarea, [data-testid="stNumberInputContainer"] input {
+  background-color:transparent !important; font-family:'Fredoka', sans-serif !important; }
+/* Línea que Streamlit dibuja debajo de las pestañas */
+[data-testid="stTabs"] .react-aria-SelectionIndicator { display:none !important; }
+[data-testid="stTabs"] [role="tablist"]::after { display:none !important; }
 </style>""".replace("bottom:56px;", f"bottom:{SEPARACION_BARRA}px;")
 st.html(CSS_EXTRA)
 
@@ -606,6 +617,11 @@ header[data-testid="stHeader"] { background:transparent !important; }
 .suave, .minis span { color:#9FB3A6 !important; }
 .barrita { background:#35463C !important; }
 .barrita div { background:#6FA07E !important; }
+input:-webkit-autofill, input:-webkit-autofill:hover, input:-webkit-autofill:focus, textarea:-webkit-autofill {
+  -webkit-box-shadow:0 0 0 1000px #26332C inset !important; box-shadow:0 0 0 1000px #26332C inset !important;
+  -webkit-text-fill-color:#E4ECE6 !important; caret-color:#E4ECE6 !important; }
+[data-testid$="RootElement"], [data-testid="stNumberInputContainer"] {
+  background-color:#26332C !important; border-color:#3D5045 !important; }
 </style>"""
 
 
