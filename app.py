@@ -23,7 +23,7 @@ if getattr(rec, "VERSION", 0) != 1:  # quedó en memoria una versión vieja: se 
     rec = importlib.reload(rec)
 try:
     import tarjetas
-    if getattr(tarjetas, "VERSION", 0) != 1:
+    if getattr(tarjetas, "VERSION", 0) != 2:
         tarjetas = importlib.reload(tarjetas)
 except Exception:
     tarjetas = None  # si falta tarjetas.py la app funciona igual, solo sin las tarjetas con foto y calendario
@@ -2041,8 +2041,9 @@ def datos_tarjeta(pid: str, p: dict) -> dict:
 
 
 @st.cache_data(show_spinner=False, max_entries=60)
-def tarjeta_png(d: dict, paleta: str, resultados: tuple) -> bytes:
-    """resultados: lo que la paciente eligió mostrar, [(valor, etiqueta)]. El primero va en grande."""
+def tarjeta_png(d: dict, paleta: str, resultados: tuple, disponibles: tuple = None):
+    """resultados: lo que la paciente eligió mostrar, [(valor, etiqueta)]. El primero va en grande.
+    Con disponibles [(opción, valor, etiqueta)] regresa las piezas para armarla en el celular (editor_html)."""
     from io import BytesIO
 
     from PIL import Image, ImageDraw
@@ -2106,61 +2107,70 @@ def tarjeta_png(d: dict, paleta: str, resultados: tuple) -> bytes:
     dib.text((x0, 505), sub, font=sans(38), fill=suave)
 
     # --- Número principal
-    if resultados:
-        grande, etiqueta = resultados[0]
-        l1 = "de cambio en mi peso" if etiqueta in ("peso", "de mi peso") else f"de cambio en mi {etiqueta}"
-        l2 = "desde que empecé mi plan"
-    elif d.get("racha_mejor", 0) >= 2:
-        n = d["racha_mejor"]
-        grande, l1, l2 = f"{n} días", "mi mejor racha", "cumpliendo mi menú"
-    elif d.get("comidas", 0) > 0:
-        grande, l1, l2 = f"{d['comidas']}", "comidas cumplidas", "de mi plan de alimentación"
-    elif d.get("dias_plan", 0) >= 2:
-        grande, l1, l2 = f"{d['dias_plan']} días", "en mi plan", "con mi nutrióloga"
-    else:
-        grande, l1, l2 = "Día 1", "empezando mi plan", "con mi nutrióloga"
-    fg = sans_b(210)
-    while dib.textlength(grande, font=fg) > ancho - 2 * x0 and fg.size > 90:
-        fg = sans_b(fg.size - 10)
-    dib.text((x0 - 6, 590), grande, font=fg, fill=acento)
-    dib.text((x0, 845), l1, font=sans_m(44), fill=texto)
-    dib.text((x0, 905), l2, font=sans(40), fill=suave)
+    def principal(res):
+        if res:
+            grande, etiqueta = res[0]
+            return (grande, "de cambio en mi peso" if etiqueta in ("peso", "de mi peso") else f"de cambio en mi {etiqueta}",
+                    "desde que empecé mi plan")
+        if d.get("racha_mejor", 0) >= 2:
+            return f"{d['racha_mejor']} días", "mi mejor racha", "cumpliendo mi menú"
+        if d.get("comidas", 0) > 0:
+            return f"{d['comidas']}", "comidas cumplidas", "de mi plan de alimentación"
+        if d.get("dias_plan", 0) >= 2:
+            return f"{d['dias_plan']} días", "en mi plan", "con mi nutrióloga"
+        return "Día 1", "empezando mi plan", "con mi nutrióloga"
+
+    def pinta_principal(dib, res, dy=0):
+        grande, l1, l2 = principal(res)
+        fg = sans_b(210)
+        while dib.textlength(grande, font=fg) > ancho - 2 * x0 and fg.size > 90:
+            fg = sans_b(fg.size - 10)
+        dib.text((x0 - 6, 590 + dy), grande, font=fg, fill=acento)
+        dib.text((x0, 845 + dy), l1, font=sans_m(44), fill=texto)
+        dib.text((x0, 905 + dy), l2, font=sans(40), fill=suave)
 
     # --- Mis números (estilo ranking)
-    filas = [("Cambio de peso" if e == "de mi peso" else e.capitalize(), v) for v, e in resultados[1:]]
-    if d.get("racha_mejor"):
-        filas.append(("Racha más larga", f"{d['racha_mejor']} días"))
-    if d.get("comidas"):
-        filas.append(("Comidas cumplidas", f"{d['comidas']}"))
-    if d.get("agua"):
-        filas.append(("Agua que he tomado", ml_texto(round(d["agua"], -2) if d["agua"] >= 1000 else d["agua"])))
-    if d.get("consultas"):
-        filas.append(("Consultas", f"{d['consultas']}"))
-    if d.get("dias_plan") and l1 != "en mi plan":
-        filas.append(("Días en mi plan", f"{d['dias_plan']}"))
-    filas = filas[:5]
+    def nombre_fila(e):
+        return "Cambio de peso" if e == "de mi peso" else e.capitalize()
 
-    y = 1020
+    def filas_de(res):
+        filas = [(nombre_fila(e), v) for v, e in res[1:]]
+        if d.get("racha_mejor"):
+            filas.append(("Racha más larga", f"{d['racha_mejor']} días"))
+        if d.get("comidas"):
+            filas.append(("Comidas cumplidas", f"{d['comidas']}"))
+        if d.get("agua"):
+            filas.append(("Agua que he tomado", ml_texto(round(d["agua"], -2) if d["agua"] >= 1000 else d["agua"])))
+        if d.get("consultas"):
+            filas.append(("Consultas", f"{d['consultas']}"))
+        if d.get("dias_plan") and principal(res)[1] != "en mi plan":
+            filas.append(("Días en mi plan", f"{d['dias_plan']}"))
+        return filas[:5]
+
+    def pinta_fila(dib, y, etiqueta, valor):
+        dib.text((x0 + 80, y + 4), etiqueta, font=sans(42), fill=texto)
+        fv = sans_b(46)
+        dib.text((ancho - x0 - dib.textlength(valor, font=fv), y), valor, font=fv, fill=texto)
+
+    filas = filas_de(resultados)
     if filas:
-        espaciado((x0, y), "MIS NÚMEROS", sans_m(28), suave, 6)
-        y += 70
-        for i, (etiqueta, valor) in enumerate(filas, start=1):
-            dib.text((x0, y - 10), str(i), font=serif(66, "Bold"), fill=acento)
-            dib.text((x0 + 80, y + 4), etiqueta, font=sans(42), fill=texto)
-            fv = sans_b(46)
-            dib.text((ancho - x0 - dib.textlength(valor, font=fv), y), valor, font=fv, fill=texto)
-            y += 98
-            if i < len(filas):
-                dib.line([(x0 + 80, y - 22), (ancho - x0, y - 22)], fill=suave + (), width=1)
-
-    if not filas:
+        espaciado((x0, 1020), "MIS NÚMEROS", sans_m(28), suave, 6)
+    else:
         fq = serif(76, "Medium")
         dib.text((x0, 1140), "Este es el comienzo", font=fq, fill=texto)
         dib.text((x0, 1240), "de algo muy bueno.", font=fq, fill=texto)
+    if disponibles is None:
+        pinta_principal(dib, resultados)
+        for i, (etiqueta, valor) in enumerate(filas):
+            y = 1090 + 98 * i
+            dib.text((x0, y - 10), str(i + 1), font=serif(66, "Bold"), fill=acento)
+            pinta_fila(dib, y, etiqueta, valor)
+            if i:
+                dib.line([(x0 + 80, y - 22), (ancho - x0, y - 22)], fill=suave, width=1)
 
     # --- Logros
     ganadas = [(dias, txt) for dias, txt in LOGROS_TARJETA if d.get("racha_mejor", 0) >= dias]
-    y = max(y + 20, 1590)
+    y = 1600
     r = 66
     if ganadas and y + 130 + r <= 1810:
         espaciado((x0, y), "MIS LOGROS", sans_m(28), suave, 6)
@@ -2178,6 +2188,30 @@ def tarjeta_png(d: dict, paleta: str, resultados: tuple) -> bytes:
     fp = sans(28)
     dib.text(((ancho - dib.textlength(pie, font=fp)) / 2, 1846), pie, font=fp, fill=suave)
 
+    if disponibles is not None:
+        def suelta(alto_p, pinta):
+            capa_p = Image.new("RGBA", (ancho, alto_p), texto + (0,))
+            pinta(ImageDraw.Draw(capa_p))
+            return tarjetas.en_datos(capa_p)
+
+        def fila_suelta(etiqueta, valor):
+            return suelta(98, lambda dp: pinta_fila(dp, 30, etiqueta, valor))
+
+        return {
+            "estilos": [{"nombre": "Mi progreso", "capa": tarjetas.en_datos(img, 95), "ranking": {
+                "grande": suelta(400, lambda dp: pinta_principal(dp, (), -560)),
+                "fijas": [fila_suelta(*f) for f in filas_de(())],
+                "fijas2": [fila_suelta(*f) for f in filas_de((("", "peso"),))],
+                "numeros": [suelta(98, lambda dp, n=n: dp.text((x0, 20), str(n), font=serif(66, "Bold"), fill=acento))
+                            for n in range(1, 6)],
+                "linea": "rgb({},{},{})".format(*suave),
+            }}],
+            "resultados": [{
+                "texto": f"{opcion} {valor}",
+                "grande": suelta(400, lambda dp, r=(valor, etiqueta): pinta_principal(dp, (r,), -560)),
+                "fila": fila_suelta(nombre_fila(etiqueta), valor),
+            } for opcion, valor, etiqueta in disponibles],
+        }
     salida = BytesIO()
     img.convert("RGB").save(salida, format="PNG", optimize=True)
     return salida.getvalue()
@@ -2722,7 +2756,7 @@ def version_tarjetas() -> str:
 @st.cache_data(show_spinner=False, max_entries=60)
 def capas_foto(total, este_mes, racha, fecha, nombre, resultados, version):
     """Se guardan en memoria para que la sección abra rápido. No incluyen ninguna foto."""
-    return tarjetas.estilos_foto(total, este_mes, racha, fecha, nombre, resultados)
+    return tarjetas.datos_foto(total, este_mes, racha, fecha, nombre, resultados)
 
 
 def resultados_de(pid: str) -> dict:
@@ -2771,46 +2805,63 @@ def elegir_resultados(pid: str) -> tuple:
     return tuple(disponibles[x] for x in elegidos[:MAX_RESULTADOS] if x in disponibles)
 
 
-def tarjeta_progreso(p: dict, pid: str, resultados: tuple):
+def poner_editor(datos: dict, archivo: str, pid: str, con_foto: bool = False):
+    import streamlit.components.v1 as components
+
+    alto = (tarjetas.ALTO_EDITOR if con_foto else 720) - (0 if es_celular() else 120)
+    if datos["resultados"]:
+        alto += tarjetas.ALTO_RESULTADOS if es_celular() else 140
+    components.html(tarjetas.editor_html(datos, archivo, pid, con_foto, MAX_RESULTADOS), height=alto)
+
+
+def tarjeta_progreso(p: dict, pid: str, disponibles: tuple):
     paleta = st.segmented_control(
         "Color de tu tarjeta", list(PALETAS_TARJETA), default="Bosque", key="paleta_tarjeta"
     ) or "Bosque"
+    d = datos_tarjeta(pid, p)
     try:
-        mostrar_tarjeta(tarjeta_png(datos_tarjeta(pid, p), paleta, resultados), "mi_progreso.png")
+        if tarjetas:
+            poner_editor(tarjeta_png(d, paleta, (), disponibles), "mi_progreso.png", pid)
+        else:
+            mostrar_tarjeta(tarjeta_png(d, paleta, elegir_resultados(pid)), "mi_progreso.png")
     except Exception:
         st.caption("No pude generar la tarjeta en este momento.")
 
 
+@st.cache_data(show_spinner=False, max_entries=60)
+def piezas_calendario(nombre, anio, mes, fechas, disponibles, version):
+    return tarjetas.datos_calendario(nombre, anio, mes, MESES_LARGOS[mes - 1], fechas, disponibles)
+
+
+@st.fragment  # cambiar de tarjeta, mes o color solo vuelve a cargar esta parte, no toda la página
 def compartir(p: dict, pid: str, c: dict):
     opciones = (["Con mi foto", "Mi mes"] if tarjetas and c["total"] else []) + ["Mi progreso"]
     cual = opciones[0]
     if len(opciones) > 1:
         cual = st.radio("Tarjeta", opciones, horizontal=True, width="stretch",
                         label_visibility="collapsed", key="cual_tarjeta")
-    resultados = elegir_resultados(pid)
+    disponibles = tuple((opcion, *vals) for opcion, vals in resultados_de(pid).items())
+    if not disponibles:
+        st.caption("Cuando tengas dos mediciones, aquí podrás agregar a tu tarjeta cuánto has cambiado.")
     if cual == "Mi progreso":
-        tarjeta_progreso(p, pid, resultados)
+        tarjeta_progreso(p, pid, disponibles)
         return
     nombre = (str(p.get("nombre", "")).split() or ["Paciente"])[0].title()
     if cual == "Mi mes":
         meses = sorted({(f.year, f.month) for f in c["dias"]}, reverse=True)
         anio, mes = st.selectbox("Mes", meses, key="mes_tarjeta",
                                  format_func=lambda x: f"{MESES_LARGOS[x[1] - 1].capitalize()} {x[0]}")
-        png = tarjetas.calendario_png(nombre, anio, mes, MESES_LARGOS[mes - 1], c["dias"], resultados)
-        mostrar_tarjeta(png, f"mi_plan_{MESES_LARGOS[mes - 1]}_{anio}.png")
+        poner_editor(piezas_calendario(nombre, anio, mes, tuple(c["dias"]), disponibles, version_tarjetas()),
+                     f"mi_plan_{MESES_LARGOS[mes - 1]}_{anio}.png", pid)
         return
-
-    import streamlit.components.v1 as components
 
     st.caption("Usa una foto de tu platillo o tuya. La foto no sale de tu celular.")
     dia = c["dias"][-1]  # el último día cumplido, para que los números coincidan con la fecha
     mes = MESES_LARGOS[dia.month - 1]
     fecha = {"corta": f"{DIAS[dia.weekday()][:3]} {dia.day} de {mes}", "mini": f"{dia.day} {MESES[dia.month - 1]}",
              "mes": mes}
-    estilos = capas_foto(c["total"], rec.del_mes(c["dias"], dia), c["racha"], fecha, nombre, resultados,
-                         version_tarjetas())
-    components.html(tarjetas.editor_foto_html(estilos, f"mi_dia_{c['total']}.jpg"),
-                    height=tarjetas.ALTO_EDITOR if es_celular() else 760)
+    poner_editor(capas_foto(c["total"], rec.del_mes(c["dias"], dia), c["racha"], fecha, nombre, disponibles,
+                            version_tarjetas()), f"mi_dia_{c['total']}.jpg", pid, con_foto=True)
 
 
 def pac_logros(p: dict, pid: str, ahora: datetime):

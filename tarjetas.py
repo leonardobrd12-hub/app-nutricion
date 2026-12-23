@@ -2,7 +2,7 @@
 Tarjetas de Sofía Gauna, Nutrióloga, para historias de Instagram (1080 x 1920).
 
 - calendario_png: los días que la paciente cumplió su menú en el mes.
-- estilos_foto y editor_foto_html: una foto (su platillo o ella) con su avance. La tarjeta se arma
+- estilos_foto y editor_html: una foto (su platillo o ella) con su avance. La tarjeta se arma
   en su celular; la foto no se sube ni se guarda en ningún lado.
 El peso y las medidas solo salen si la paciente los elige (medidas); si no, nunca aparecen.
 """
@@ -14,7 +14,7 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont, ImageOps
 
-VERSION = 1  # app.py revisa este número para no quedarse con una versión vieja en memoria
+VERSION = 2  # app.py revisa este número para no quedarse con una versión vieja en memoria
 ANCHO, ALTO = 1080, 1920
 VERDE, CREMA, MENTA = "#2F4A34", "#F7F5EF", "#CFE6D5"
 SUAVE, GRIS, LINEA = "#4F6B57", "#6B7A70", "#5E8B6C"
@@ -310,26 +310,95 @@ def estilos_foto(total: int, este_mes: int, racha: int, fecha: dict, nombre: str
             for n, hacer, zona in lista]
 
 
-ALTO_EDITOR = 880  # px que ocupa editor_foto_html en la página
+ALTO_EDITOR = 880  # px que ocupa editor_html con foto, sin contar los botones de resultados
+ALTO_RESULTADOS = 235  # lo que ocupan esos botones en un celular
 
 
-def editor_foto_html(estilos: list, nombre_archivo: str, oscuro: bool = False) -> str:
+def pieza(ancho, alto, textos, base="#FFFFFF"):
+    """Imagen transparente solo con textos: [(x, y, texto, fuente, color)], y es la línea base."""
+    img = Image.new("RGBA", (ancho, alto), base + "00")
+    d = ImageDraw.Draw(img)
+    for x, y, texto, fuente, color in textos:
+        d.text((x, y), texto, font=fuente, fill=color, anchor="ls")
+    return img
+
+
+def en_datos(img, calidad=None) -> str:
+    """La imagen lista para ponerla en la página. Con calidad pesa menos (para fondos)."""
+    salida = BytesIO()
+    if calidad:
+        img.convert("RGB").save(salida, "WEBP", quality=calidad)
+    else:
+        img.save(salida, "WEBP", lossless=True, method=2)
+    return "data:image/webp;base64," + base64.b64encode(salida.getvalue()).decode()
+
+
+def _piezas_resultados(resultados) -> list:
+    """Cada resultado dibujado por separado, para que ponerlo o quitarlo sea inmediato en el celular."""
+    d = ImageDraw.Draw(Image.new("L", (1, 1)))
+    lista = []
+    for opcion, valor, etiqueta in resultados:
+        f = _ajustar(d, valor, _bold, 50, 252)
+        lista.append({"texto": f"{opcion} {valor}", **{
+            tono: en_datos(pieza(300, 100, [(0, 46, valor, f, c1), (0, 86, etiqueta, _sans(29), c2)], c1))
+            for tono, c1, c2 in (("claro", CREMA, MENTA), ("oscuro", VERDE, SUAVE))}})
+    return lista
+
+
+def _lugares(x, y, ancho):
+    return [[x + round(ancho / 3 * i), y + 14] for i in range(3)]
+
+
+def datos_foto(total, este_mes, racha, fecha, nombre, resultados) -> dict:
+    """Todo lo que necesita editor_html para la tarjeta con foto. resultados: [(opción, valor, etiqueta)]."""
+    sin = estilos_foto(total, este_mes, racha, fecha, nombre)
+    con = estilos_foto(total, este_mes, racha, fecha, nombre, [("", "")]) if resultados else sin
+    lugares = {"Recuadro": (136, 1542, 808), "Arco": (122, 1446, 836), "Portada": (68, 1450, 944), "Número": (80, 1570, 920)}
+
+    def capa(png):
+        return en_datos(Image.open(BytesIO(png)))
+
+    return {"resultados": _piezas_resultados(resultados), "estilos": [
+        {"nombre": a["nombre"], "zona": a["zona"], "zona2": b["zona"], "capa": capa(a["capa"]),
+         "capa2": capa(b["capa"]) if resultados else "", "lugares": _lugares(*lugares[a["nombre"]]),
+         "tono": "oscuro" if a["nombre"] == "Arco" else "claro"} for a, b in zip(sin, con)]}
+
+
+def datos_calendario(nombre, anio, mes, nombre_mes, fechas, resultados) -> dict:
+    def capa(medidas):
+        return en_datos(Image.open(BytesIO(calendario_png(nombre, anio, mes, nombre_mes, fechas, medidas))))
+
+    return {"resultados": _piezas_resultados(resultados), "estilos": [
+        {"nombre": "Mi mes", "capa": capa(()), "capa2": capa([("", "")]) if resultados else "",
+         "lugares": _lugares(90, 1568, 900), "tono": "oscuro"}]}
+
+
+def editor_html(datos: dict, nombre_archivo: str, clave: str, con_foto: bool = True, maximo: int = 3) -> str:
     """
-    Toma o elige la foto, la acomoda y arma la tarjeta en el navegador de la paciente.
-    La foto nunca sale de su celular: por eso es rápido y no hay nada que guardar.
+    Arma la tarjeta en el navegador del paciente: elegir resultados, diseño y foto es inmediato.
+    La foto nunca sale de su celular. clave: su código, para que lo elegido no se mezcle con el de otra persona.
     """
-    datos = [{"nombre": e["nombre"], "zona": e["zona"], "capa": base64.b64encode(e["capa"]).decode()} for e in estilos]
-    cambios = {"__ESTILOS__": json.dumps(datos), "__NOMBRE__": json.dumps(nombre_archivo)}
+    cambios = {"__DATOS__": json.dumps(datos), "__NOMBRE__": json.dumps(nombre_archivo), "__CLAVE__": json.dumps(clave),
+               "__CON_FOTO__": json.dumps(con_foto), "__MAXIMO__": str(maximo)}
     pagina = EDITOR
-    for clave, valor in cambios.items():
-        pagina = pagina.replace(clave, valor)
-    return pagina + (OSCURO if oscuro else "") + AYUDA_INSTAGRAM
+    for marca, valor in cambios.items():
+        pagina = pagina.replace(marca, valor.replace("</", "<\\/"))
+    return pagina + AYUDA_INSTAGRAM + AJUSTE
+
+
+# Si el navegador lo permite, el recuadro toma justo el alto que necesita
+AJUSTE = """<script>try {
+  const marco = window.frameElement, mide = () => { marco.style.height = document.body.scrollHeight + 4 + "px"; };
+  if (marco) { new ResizeObserver(mide).observe(document.body); mide(); }
+} catch (_) {}</script>"""
 
 
 EDITOR = """
 <style>
+@import url('https://fonts.googleapis.com/css2?family=Fredoka:wght@400;500;600&display=swap');
 *{box-sizing:border-box}
-body{margin:0;font:16px -apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;color:#33433A;text-align:center}
+[hidden]{display:none!important}
+body{margin:0;font:16px Fredoka,-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;color:#33433A;text-align:center}
 .b{display:block;width:100%;padding:13px 16px;border-radius:999px;border:1px solid #2F4A34;font:inherit;font-weight:700;
 background:#2F4A34;color:#fff;cursor:pointer;margin:0 0 10px;-webkit-appearance:none}
 .c{background:#fff;color:#2F4A34;border-color:#C9D8C9}
@@ -345,57 +414,126 @@ font:inherit;font-size:13px;font-weight:700;cursor:pointer;-webkit-appearance:no
 .e button:focus-visible{outline:3px solid #7FA88A;outline-offset:2px}
 .z{display:flex;align-items:center;gap:12px;font-size:14px;height:44px;margin-bottom:4px}
 .z input{flex:1;accent-color:#2F4A34;height:44px}
+.r{text-align:left;margin:0 0 12px}
+.r p{margin:0 0 8px;font-size:15px}
+.r .n{font-size:13px;color:#55695D;margin:8px 0 0}
+.r div{display:flex;flex-wrap:wrap;gap:6px}
+.r button{min-height:44px;padding:0 13px;border-radius:16px;border:1px solid #C9DCC6;background:#fff;color:#1F5B3A;font:inherit;
+font-size:14.5px;cursor:pointer;-webkit-appearance:none;touch-action:manipulation}
+.r button[aria-pressed=true]{background:#DDEFD8;border-color:#1F6B3E;font-weight:600}
+.r button:focus-visible{outline:3px solid #7FA88A;outline-offset:2px}
 #a{font-size:13px;color:#4F6B57;min-height:36px;margin:0}
 </style>
+<div class="r" id="r" hidden><p id="rt">¿Quieres agregar tus resultados?</p><div id="rb" role="group" aria-labelledby="rt"></div>
+<p class="n" id="rn" role="status"></p></div>
 <input type="file" id="f" accept="image/*"><label class="b" for="f" id="l">Tomar o elegir foto</label>
 <div class="e" id="e" role="group" aria-label="Diseño de la tarjeta"></div>
 <canvas id="v" width="1080" height="1920" tabindex="0" aria-label="Vista previa de tu tarjeta. Con foto, muévela con el dedo o las flechas."></canvas>
-<label class="z">Acercar <input type="range" id="z" min="1" max="3" step="any" value="1" disabled></label>
+<label class="z" id="zl">Acercar <input type="range" id="z" min="1" max="3" step="any" value="1" disabled></label>
 <button class="b" id="c" disabled>Compartir</button>
 <button class="b c" id="d" disabled>Descargar imagen</button>
 <p id="a" role="status">Tu foto no sale de tu celular: la tarjeta se arma aquí mismo.</p>
 <script>
 const $ = i => document.getElementById(i), v = $("v"), g = v.getContext("2d"), W = 1080, H = 1920;
-const estilos = __ESTILOS__;
+const datos = __DATOS__, estilos = datos.estilos, conFoto = __CON_FOTO__, MAX = __MAXIMO__, clave = __CLAVE__;
+// Lo elegido se recuerda mientras la app siga abierta, solo en este dispositivo
+let memoria = {};
+try { const p = window.parent; if (!p.__tarjeta || p.__tarjeta.clave !== clave) p.__tarjeta = {clave}; memoria = p.__tarjeta; } catch (_) {}
+let elegidos = (memoria.elegidos || []).filter(t => datos.resultados.some(r => r.texto === t));
+const imagen = src => { const i = new Image(); i.onload = () => cambia(); i.src = src; return i; };
+const dibuja = (i, x, y) => { if (i && i.complete && i.naturalWidth) g.drawImage(i, x, y); };
+const quien = t => datos.resultados.find(r => r.texto === t);
+const zona = () => (elegidos.length && estilo.zona2) || estilo.zona || [0, 0, W, H];
 let estilo = estilos[0];
 let foto = null, x = 0.5, y = 0.5, listo = null, espera = 0, turno = 0, pedido = false;
 const di = t => { $("a").textContent = t; };
 function pinta() {
   pedido = false;
-  const [zx, zy, zw, zh] = estilo.zona;
+  const [zx, zy, zw, zh] = zona();
   g.fillStyle = "#C3D8C7"; g.fillRect(0, 0, W, H);
   if (foto) {
     const e = Math.max(zw / foto.width, zh / foto.height) * $("z").value, w = zw / e, h = zh / e;
     g.drawImage(foto, (foto.width - w) * x, (foto.height - h) * y, w, h, zx, zy, zw, zh);
   }
-  if (estilo.img.complete) g.drawImage(estilo.img, 0, 0);
+  const r = estilo.ranking;
+  if (r) {  // tarjeta Mi progreso: el primero va en grande y los demás en la lista
+    dibuja(estilo.img, 0, 0);
+    dibuja(elegidos.length ? quien(elegidos[0]).iGrande : r.iGrande, 0, 560);
+    const filas = [...elegidos.slice(1).map(t => quien(t).iFila), ...(elegidos.length ? r.iFijas2 : r.iFijas)].slice(0, 5);
+    filas.forEach((f, i) => {
+      dibuja(r.iNumeros[i], 0, 1060 + 98 * i); dibuja(f, 0, 1060 + 98 * i);
+      if (i) { g.fillStyle = r.linea; g.fillRect(170, 1068 + 98 * i, 820, 1); }
+    });
+  } else {
+    dibuja(elegidos.length ? estilo.img2 : estilo.img, 0, 0);
+    elegidos.forEach((t, i) => dibuja(quien(t)[estilo.tono === "claro" ? "iClaro" : "iOscuro"], ...estilo.lugares[i]));
+  }
 }
-// Deja lista la imagen final en cuanto la paciente suelta la foto: así Compartir abre al instante
+// Deja lista la imagen final en cuanto el paciente suelta la foto: así Compartir abre al instante
 function cambia() {
   if (!pedido) { pedido = true; requestAnimationFrame(pinta); }
-  if (!foto) return;
+  if (conFoto && !foto) return;
+  if (foto) { memoria.lugar = [x, y]; memoria.zoom = $("z").value; }
   listo = null; $("c").disabled = $("d").disabled = true;
   const mio = ++turno;
   clearTimeout(espera);
   espera = setTimeout(() => { pinta(); v.toBlob(b => {
     if (mio !== turno || !b) return;
-    listo = new File([b], __NOMBRE__, {type: "image/jpeg"});
+    listo = new File([b], __NOMBRE__, {type: b.type});
     $("c").disabled = $("d").disabled = false;
-  }, "image/jpeg", 0.92); }, 180);
+  }, conFoto ? "image/jpeg" : "image/png", 0.92); }, 180);
 }
 estilos.forEach(s => {
-  s.img = new Image();
-  s.img.onload = () => { if (s === estilo) cambia(); };
-  s.img.src = "data:image/png;base64," + s.capa;
+  s.img = imagen(s.capa);
+  if (s.capa2) s.img2 = imagen(s.capa2);
+  if (s.ranking) {
+    const r = s.ranking;
+    r.iGrande = imagen(r.grande); r.iFijas = r.fijas.map(imagen); r.iFijas2 = r.fijas2.map(imagen); r.iNumeros = r.numeros.map(imagen);
+  }
   const b = document.createElement("button");
   b.type = "button"; b.textContent = s.nombre; b.setAttribute("aria-pressed", s === estilo);
   b.addEventListener("click", () => {
-    estilo = s;
+    estilo = s; memoria.estilo = s.nombre;
     [...$("e").children].forEach(o => o.setAttribute("aria-pressed", o === b));
     cambia();
   });
   $("e").appendChild(b);
 });
+if (conFoto && memoria.estilo) { const i = estilos.findIndex(s => s.nombre === memoria.estilo); if (i > 0) $("e").children[i].click(); }
+if (!conFoto) { $("l").hidden = $("f").hidden = $("zl").hidden = true; v.setAttribute("aria-label", "Vista previa de tu tarjeta"); di(""); }
+$("e").hidden = estilos.length < 2;
+datos.resultados.forEach(r => {
+  if (r.claro) { r.iClaro = imagen(r.claro); r.iOscuro = imagen(r.oscuro); }
+  if (r.grande) { r.iGrande = imagen(r.grande); r.iFila = imagen(r.fila); }
+  const b = document.createElement("button");
+  b.type = "button"; b.textContent = r.texto;
+  b.addEventListener("click", () => {
+    if (elegidos.includes(r.texto)) elegidos = elegidos.filter(t => t !== r.texto);
+    else if (elegidos.length >= MAX) { $("rn").textContent = `Caben ${MAX}: quita uno para poner otro.`; return; }
+    else elegidos = [...elegidos, r.texto];
+    memoria.elegidos = elegidos; marca(); cambia();
+  });
+  $("rb").appendChild(b);
+});
+function marca() {
+  [...$("rb").children].forEach(b => b.setAttribute("aria-pressed", elegidos.includes(b.textContent)));
+  $("rn").textContent = elegidos.length ? `${elegidos.length} de ${MAX} elegidos.` : `Elige hasta ${MAX}. Si no eliges ninguno, tu tarjeta no muestra peso ni medidas.`;
+}
+if (datos.resultados.length) { $("r").hidden = false; marca(); }
+cambia();
+function conLaFoto() {
+  $("z").disabled = false; v.className = "lista"; $("l").textContent = "Cambiar foto";
+  di("Toca la foto y muévela con un dedo. Con dos dedos la acercas o alejas."); cambia();
+}
+if (conFoto && memoria.foto) {  // regresó de otra tarjeta: su foto sigue aquí
+  const i = new Image();
+  i.onload = () => {
+    foto = document.createElement("canvas"); foto.width = i.naturalWidth; foto.height = i.naturalHeight;
+    foto.getContext("2d").drawImage(i, 0, 0);
+    [x, y] = memoria.lugar || [0.5, 0.5]; $("z").value = memoria.zoom || 1; conLaFoto();
+  };
+  i.src = memoria.foto;
+}
 $("f").addEventListener("change", () => {
   const archivo = $("f").files[0];
   if (!archivo) return;
@@ -408,8 +546,8 @@ $("f").addEventListener("change", () => {
     foto.width = Math.round(img.naturalWidth * k); foto.height = Math.round(img.naturalHeight * k);
     foto.getContext("2d").drawImage(img, 0, 0, foto.width, foto.height);
     URL.revokeObjectURL(url);
-    x = y = 0.5; $("z").value = 1; $("z").disabled = false; v.className = "lista"; $("l").textContent = "Cambiar foto";
-    di("Toca la foto y muévela con un dedo. Con dos dedos la acercas o alejas."); cambia();
+    x = y = 0.5; $("z").value = 1; conLaFoto();
+    try { memoria.foto = foto.toDataURL("image/jpeg", 0.9); } catch (_) {}
   };
   img.onerror = () => { URL.revokeObjectURL(url); di("No se pudo abrir esa foto. Prueba con otra en JPG o PNG."); };
   img.src = url;
@@ -418,7 +556,7 @@ $("f").addEventListener("change", () => {
 $("z").addEventListener("input", cambia);
 const limita = n => Math.min(1, Math.max(0, n));
 function mueve(dx, dy) {  // en pixeles de la vista previa
-  const [, , zw, zh] = estilo.zona;
+  const [, , zw, zh] = zona();
   const e = Math.max(zw / foto.width, zh / foto.height) * $("z").value, f = W / v.clientWidth / e;
   const sx = foto.width - zw / e, sy = foto.height - zh / e;
   if (sx > 1) x = limita(x - dx * f / sx);
