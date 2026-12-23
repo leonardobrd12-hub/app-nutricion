@@ -1,3 +1,4 @@
+import functools
 import hashlib
 import hmac
 import html
@@ -11,14 +12,17 @@ from datetime import datetime, timedelta, timezone
 from urllib.parse import quote
 
 import altair as alt
-import gspread
 import pandas as pd
 import streamlit as st
 from google.auth.transport.requests import AuthorizedSession
 from google.oauth2.service_account import Credentials
 
+
+import datos as bd
 import recompensas as rec
 
+if getattr(bd, "VERSION", 0) != 1:  # quedó en memoria una versión vieja: se vuelve a leer el archivo
+    bd = importlib.reload(bd)
 if getattr(rec, "VERSION", 0) != 1:  # quedó en memoria una versión vieja: se vuelve a leer el archivo
     rec = importlib.reload(rec)
 try:
@@ -509,225 +513,72 @@ HOJAS_NUEVAS = {
 
 
 # ================================================================ Conexión
+# La lectura y escritura del Google Sheet vive en datos.py (todo en memoria y con llamadas por detrás)
+@st.cache_resource(show_spinner=False)
+def _credenciales_info() -> tuple:
+    return dict(st.secrets["gcp_service_account"]), str(st.secrets["sheet_name"])
+
+
 def credenciales():
-    return Credentials.from_service_account_info(
-        st.secrets["gcp_service_account"], scopes=SCOPES
-    )
+    return Credentials.from_service_account_info(_credenciales_info()[0], scopes=SCOPES)
 
 
-@st.cache_resource
-def conectar():
-    try:
-        # Reintenta solo (con espera creciente) si Google dice "demasiadas solicitudes"
-        cliente = gspread.authorize(credenciales(), http_client=gspread.BackOffHTTPClient)
-    except (AttributeError, TypeError):
-        cliente = gspread.authorize(credenciales())
-    return cliente.open(st.secrets["sheet_name"])
-
-
-@st.cache_resource
+@st.cache_resource(show_spinner=False)
 def drive():
     return AuthorizedSession(credenciales())
 
 
-# ---------------------------------------------------------------- Memoria compartida
-# Las pestañas y sus encabezados se recuerdan para no pedírselos a Google en cada clic.
-# Cada hoja tiene un número de "versión": al guardar en una hoja solo esa se vuelve a leer.
-@st.cache_resource
-def _memoria() -> dict:
-    return {"pestanas": {}, "encabezados": {}, "versiones": {}}
+leer, vivo, invalidar = bd.leer, bd.vivo, bd.invalidar
+agregar_filas = bd.agregar_filas
 
 
-def _pestana(nombre: str):
-    mem = _memoria()["pestanas"]
-    if nombre not in mem:
-        mem[nombre] = conectar().worksheet(nombre)
-    return mem[nombre]
-
-
-def invalidar(nombre: str):
-    """Avisa que la hoja cambió: la próxima lectura viene fresca de Google (para todos)."""
-    versiones = _memoria()["versiones"]
-    versiones[nombre] = versiones.get(nombre, 0) + 1
-    _memoria()["encabezados"].pop(nombre, None)
-
-
-def reintentar(funcion, *args, intentos: int = 4, **kwargs):
-    """Respaldo extra: si Google limita las solicitudes, espera y vuelve a intentar."""
-    import time
-
-    for i in range(intentos):
-        try:
-            return funcion(*args, **kwargs)
-        except gspread.exceptions.APIError as e:
-            codigo = getattr(getattr(e, "response", None), "status_code", None)
-            if codigo not in (429, 500, 503) or i == intentos - 1:
-                raise
-            time.sleep(2 ** (i + 1))
-
-
-def hoja(nombre: str):
-    """Devuelve la pestaña; si es una de las hojas nuevas y no existe, la crea."""
-    try:
-        return reintentar(_pestana, nombre)
-    except gspread.WorksheetNotFound:
-        encabezados = HOJAS_NUEVAS.get(nombre)
-        if not encabezados:
-            raise
-        ws = conectar().add_worksheet(title=nombre, rows=1000, cols=max(6, len(encabezados)))
-        ws.append_row(encabezados)
-        _memoria()["pestanas"][nombre] = ws
-        invalidar(nombre)
-        return ws
-
-
-def encabezados_de(nombre: str) -> list:
-    mem = _memoria()["encabezados"]
-    if nombre not in mem:
-        mem[nombre] = reintentar(hoja(nombre).row_values, 1)
-    return list(mem[nombre])
-
-
-def asegurar_columnas(nombre: str, columnas: list[str]):
-    """Agrega al Sheet los encabezados que falten."""
-    encabezados = encabezados_de(nombre)
-    faltan = [c for c in columnas if c not in encabezados]
-    if faltan:
-        ws = hoja(nombre)
-        if ws.col_count < len(encabezados) + len(faltan):
-            reintentar(ws.add_cols, len(faltan))
-        for k, c in enumerate(faltan):
-            reintentar(ws.update_cell, 1, len(encabezados) + k + 1, c)
-        invalidar(nombre)
-        _memoria()["encabezados"][nombre] = encabezados + faltan
-    return encabezados + faltan
-
-
-@st.cache_data(ttl=180, show_spinner=False)
-def _leer(nombre: str, version: int) -> pd.DataFrame:
-    try:
-        ws = reintentar(_pestana, nombre)
-    except gspread.WorksheetNotFound:
-        return pd.DataFrame(columns=HOJAS_NUEVAS.get(nombre, []))
-    valores = reintentar(ws.get_all_values)
-    if not valores:
-        return pd.DataFrame(columns=HOJAS_NUEVAS.get(nombre, []))
-    encabezados = [c for c in valores[0]]
-    _memoria()["encabezados"][nombre] = encabezados
-    filas = [f + [""] * (len(encabezados) - len(f)) for f in valores[1:]]
-    df = pd.DataFrame([f[: len(encabezados)] for f in filas], columns=encabezados)
-    df = df.loc[:, [c for c in df.columns if c]]
-    # Igual que antes: números como números (para teléfonos, kcal, pesos…)
-    for c in df.columns:
-        convertida = pd.to_numeric(df[c], errors="coerce")
-        if df[c].astype(str).str.strip().ne("").any() and convertida[df[c].astype(str).str.strip() != ""].notna().all():
-            if (convertida.dropna() % 1 == 0).all():
-                convertida = convertida.astype("Int64")
-            df[c] = convertida.astype(object).where(df[c].astype(str).str.strip() != "", "")
-    if "id_paciente" in df.columns:
-        df["id_paciente"] = df["id_paciente"].astype(str).str.strip().str.upper()
-    return df
-
-
-def leer(nombre: str) -> pd.DataFrame:
-    """Lee una hoja (desde la memoria si nadie la ha cambiado; se refresca cada 3 min)."""
-    return _leer(nombre, _memoria()["versiones"].get(nombre, 0)).copy()
-
-
-def agregar_filas(nombre: str, filas: list[dict]):
-    """Agrega filas respetando el orden de los encabezados (y crea columnas que falten)."""
-    claves = list(dict.fromkeys(k for f in filas for k in f))
-    encabezados = asegurar_columnas(nombre, claves)
-    valores = [[f.get(c, "") for c in encabezados] for f in filas]
-    reintentar(hoja(nombre).append_rows, valores, value_input_option="RAW")
-    invalidar(nombre)
-
-
-def actualizar_celda(nombre: str, fila_df: int, columna: str, valor):
+def actualizar_celda(nombre: str, fila_df: int, columna: str, valor, **kw):
     """fila_df = índice del DataFrame leído con leer() (fila 0 = fila 2 del Sheet)."""
-    encabezados = asegurar_columnas(nombre, [columna])
-    reintentar(hoja(nombre).update_cell, fila_df + 2, encabezados.index(columna) + 1, valor)
-    invalidar(nombre)
+    bd.actualizar_celdas(nombre, fila_df, {columna: valor}, **kw)
 
 
-def _vivo(nombre: str) -> pd.DataFrame:
-    """Lectura directa de Google (para borrar sin riesgo de equivocarse de fila)."""
-    valores = reintentar(hoja(nombre).get_all_values)
-    if len(valores) < 2:
-        return pd.DataFrame()
-    enc = valores[0]
-    return pd.DataFrame([(f + [""] * len(enc))[: len(enc)] for f in valores[1:]], columns=enc)
+def _igual(serie: pd.Series, valor) -> pd.Series:
+    return serie.astype(str).str.strip().str.upper() == str(valor).strip().upper()
 
 
-def borrar_donde(nombre: str, **campos):
-    """Borra las filas donde todas las columnas indicadas coinciden (leyendo en vivo)."""
-    ws = hoja(nombre)
-    vivo = _vivo(nombre)
-    if vivo.empty:
-        return
-    mask = pd.Series(True, index=vivo.index)
-    for col, val in campos.items():
-        mask &= vivo[col].astype(str).str.strip().str.upper() == str(val).strip().upper()
-    for i in sorted(vivo.index[mask], reverse=True):
-        reintentar(ws.delete_rows, int(i) + 2)
-    invalidar(nombre)
-
-
-def borrar_filas_de(nombre: str, pid: str) -> int:
-    """Borra todas las filas de una paciente en una hoja, en UNA sola llamada a Google."""
-    try:
-        ws = reintentar(_pestana, nombre)
-    except gspread.WorksheetNotFound:
-        return 0
-    vivo = _vivo(nombre)
-    if vivo.empty or "id_paciente" not in vivo.columns:
-        return 0
-    indices = sorted(vivo.index[vivo["id_paciente"].astype(str).str.strip().str.upper() == pid].tolist())
-    if not indices:
-        return 0
-    grupos = []  # filas seguidas se borran juntas
-    for i in indices:
-        if grupos and i == grupos[-1][1]:
-            grupos[-1][1] = i + 1
-        else:
-            grupos.append([i, i + 1])
-    solicitudes = [
-        {"deleteDimension": {"range": {"sheetId": ws.id, "dimension": "ROWS",
-                                       "startIndex": a + 1, "endIndex": b + 1}}}
-        for a, b in reversed(grupos)  # de abajo hacia arriba para no mover las demás
-    ]
-    reintentar(conectar().batch_update, {"requests": solicitudes})
-    invalidar(nombre)
-    return len(indices)
+def borrar_donde(nombre: str, espera: bool = True, quien=None, **campos):
+    """Borra las filas donde todas las columnas indicadas coinciden."""
+    def criterio(t):
+        mask = pd.Series(True, index=t.index)
+        for col, val in campos.items():
+            mask &= _igual(t[col], val)
+        return mask
+    return bd.borrar_si(nombre, criterio, espera, quien)
 
 
 def eliminar_paciente(pid: str, borrar_pagos: bool) -> dict:
     hojas_paciente = ["Mediciones", "Menus", "Citas", "Registro", "Agua", "NotasPrivadas"]
     if borrar_pagos:
         hojas_paciente.append("Pagos")
-    borradas = {h: borrar_filas_de(h, pid) for h in hojas_paciente}
-    borradas["Pacientes"] = borrar_filas_de("Pacientes", pid)
-    return borradas
+    return {h: borrar_donde(h, id_paciente=pid) for h in [*hojas_paciente, "Pacientes"]}
 
 
 def borrar_menu(pid: str, fecha: str):
-    """Borra el menú de una paciente con esa fecha_inicio (leyendo el Sheet en vivo)."""
-    ws = hoja("Menus")
-    vivo = _vivo("Menus")
-    if vivo.empty:
-        return
-    mask = (vivo["id_paciente"].astype(str).str.strip().str.upper() == pid) & (
-        vivo["fecha_inicio"].apply(fecha_iso) == fecha
-    )
-    for i in sorted(vivo.index[mask], reverse=True):
-        reintentar(ws.delete_rows, int(i) + 2)
-    invalidar("Menus")
+    """Borra el menú de una paciente con esa fecha_inicio."""
+    bd.borrar_si("Menus", lambda t: _igual(t["id_paciente"], pid) & (t["fecha_inicio"].apply(fecha_iso) == fecha))
 
 
 def idx_paciente(pid: str):
     pacientes = leer("Pacientes")
     filas = pacientes.index[pacientes["id_paciente"] == pid]
     return int(filas[0]) if len(filas) else None
+
+
+def por_version(*hojas):
+    """Recuerda el resultado hasta que cambie alguna de esas hojas (o el día)."""
+    def envolver(f):
+        @functools.wraps(f)
+        def g(*args):
+            clave = (f.__name__, args, tuple(bd.version(h) for h in hojas), ahora_mx().date())
+            valor = bd.recordar(clave, lambda: f(*args))
+            return valor.copy() if isinstance(valor, (pd.DataFrame, dict, set)) else valor
+        return g
+    return envolver
 
 
 # ================================================================ Utilidades
@@ -749,9 +600,20 @@ def hora_hhmm(valor) -> str:
         return str(valor).strip()
 
 
-def fecha_iso(valor) -> str:
-    f = pd.to_datetime(str(valor).strip(), errors="coerce")
+@functools.lru_cache(maxsize=20000)
+def _fecha_iso(texto: str) -> str:
+    if re.fullmatch(r"\d{4}-\d{2}-\d{2}", texto):  # lo normal: ya viene bien, solo se confirma
+        try:
+            datetime.strptime(texto, "%Y-%m-%d")
+            return texto
+        except ValueError:
+            return ""
+    f = pd.to_datetime(texto, errors="coerce")
     return "" if pd.isna(f) else f.strftime("%Y-%m-%d")
+
+
+def fecha_iso(valor) -> str:
+    return _fecha_iso(str(valor).strip())
 
 
 def fecha_bonita(d) -> str:
@@ -776,6 +638,11 @@ def citas_limpias(df: pd.DataFrame) -> pd.DataFrame:
     df["estado"] = df["estado"].astype(str).str.strip().str.lower()
     df["inicio"] = pd.to_datetime(df["fecha"].astype(str) + " " + df["hora"].astype(str), errors="coerce")
     return df
+
+
+@por_version("Citas")
+def citas_todas() -> pd.DataFrame:
+    return citas_limpias(leer("Citas"))
 
 
 def siguiente_id(serie: pd.Series, prefijo: str) -> str:
@@ -906,9 +773,16 @@ def graficas_apiladas(med: pd.DataFrame, meta=None):
         )
 
 
+def de_paciente(nombre: str, pid: str) -> pd.DataFrame:
+    """Los renglones de una persona en una hoja (con su número de renglón original)."""
+    clave = ("de_paciente", nombre, bd.version(nombre))
+    grupos = bd.recordar(clave, lambda: dict(tuple(leer(nombre).groupby("id_paciente"))) if "id_paciente" in leer(nombre) else {})
+    return grupos[pid].copy() if pid in grupos else leer(nombre).iloc[0:0]
+
+
+@por_version("Mediciones")
 def mediciones_de(pid: str) -> pd.DataFrame:
-    med = leer("Mediciones")
-    med = med[med["id_paciente"] == pid].copy()
+    med = de_paciente("Mediciones", pid)
     if med.empty:
         return med
     med["fecha"] = pd.to_datetime(med["fecha"], errors="coerce")
@@ -918,16 +792,14 @@ def mediciones_de(pid: str) -> pd.DataFrame:
 
 
 # ================================================================ PDFs de Canva (Google Drive)
-@st.cache_data(ttl=300)
-def listar_pdfs() -> list[dict]:
+def _pedir_pdfs(sesion, carpeta: str) -> list[dict]:
     """PDFs que la nutrióloga compartió con la cuenta de la app."""
     q = "mimeType='application/pdf' and trashed=false"
-    carpeta = str(st.secrets.get("drive_folder_id", "")).strip()
     if carpeta:
         q += f" and '{carpeta}' in parents"
     archivos, token = [], None
     while True:
-        r = drive().get(
+        r = sesion.get(
             "https://www.googleapis.com/drive/v3/files",
             params={
                 "q": q,
@@ -944,6 +816,11 @@ def listar_pdfs() -> list[dict]:
         token = datos.get("nextPageToken")
         if not token:
             return archivos
+
+
+def listar_pdfs(espera: bool = True) -> list[dict]:
+    sesion, carpeta = drive(), str(st.secrets.get("drive_folder_id", "")).strip()
+    return bd.refrescable("pdfs", lambda: _pedir_pdfs(sesion, carpeta), espera=espera) or []
 
 
 def normalizar_nombre(texto) -> str:
@@ -969,7 +846,7 @@ def pdf_de(pid: str, nombre: str):
     return max(propios, key=lambda a: a["modifiedTime"]) if propios else None
 
 
-@st.cache_data(ttl=600, show_spinner="Cargando PDF…")
+@st.cache_data(ttl=3600, max_entries=40, show_spinner="Cargando PDF…")
 def descargar_pdf(file_id: str, modificado: str) -> bytes:
     r = drive().get(
         f"https://www.googleapis.com/drive/v3/files/{file_id}",
@@ -979,7 +856,7 @@ def descargar_pdf(file_id: str, modificado: str) -> bytes:
     return r.content
 
 
-@st.cache_data(show_spinner=False)
+@st.cache_data(show_spinner=False, max_entries=20)
 def pdf_a_imagenes(datos: bytes) -> list[bytes]:
     import pymupdf
 
@@ -1351,12 +1228,10 @@ def menu_excel(m: pd.DataFrame, nombre: str, vigente) -> bytes:
 
 
 
+@por_version("Menus")
 def menus_de(pid: str):
     """Todos los menús de la paciente: ({fecha: df}, fecha_vigente)."""
-    menus = leer("Menus")
-    if menus.empty:
-        return {}, None
-    m = menus[menus["id_paciente"] == pid].copy()
+    m = de_paciente("Menus", pid)
     if m.empty:
         return {}, None
     m["fecha_dt"] = pd.to_datetime(m["fecha_inicio"].apply(fecha_iso), errors="coerce")
@@ -1411,7 +1286,8 @@ def meta_agua_menu(m: pd.DataFrame):
 
 
 def comidas_del_dia(m: pd.DataFrame, dia: str) -> list[str]:
-    return [c for c in ORDEN_COMIDAS[:-1] if not items_de(m, dia, c).empty]
+    hay = set(zip(m["comida"], m["dia"]))
+    return [c for c in ORDEN_COMIDAS[:-1] if (c, dia) in hay or (c, "Todos") in hay]
 
 
 # ---------------------------------------------------------------- Lista del súper
@@ -1704,24 +1580,20 @@ def en_ml(agua: pd.DataFrame) -> pd.Series:
 
 
 def agua_de(pid: str, fecha: str) -> int:
-    agua = leer("Agua")
-    if agua.empty:
-        return 0
-    agua = agua[(agua["id_paciente"] == pid) & (agua["fecha"].apply(fecha_iso) == fecha)]
+    agua = de_paciente("Agua", pid)
+    agua = agua[agua["fecha"].apply(fecha_iso) == fecha] if not agua.empty else agua
     return int(en_ml(agua).max()) if not agua.empty else 0
 
 
 def guardar_agua(pid: str, fecha: str, ml: int):
-    """Actualiza los ml del día; si es lo primero del día, agrega el renglón."""
+    """Actualiza los ml del día; si es lo primero del día, agrega el renglón. Se ve al instante."""
     ml = max(int(ml), 0)
-    agua = leer("Agua")
-    if not agua.empty:
-        filas = agua.index[(agua["id_paciente"] == pid) & (agua["fecha"].apply(fecha_iso) == fecha)]
-        if len(filas):
-            actualizar_celda("Agua", int(filas[0]), "ml", ml)
-            return
-    if ml > 0:
-        agregar_filas("Agua", [{"id_paciente": pid, "fecha": fecha, "ml": ml}])
+    agua = de_paciente("Agua", pid)
+    filas = agua.index[agua["fecha"].apply(fecha_iso) == fecha] if not agua.empty else []
+    if len(filas):
+        actualizar_celda("Agua", int(filas[0]), "ml", ml, espera=False, quien=pid)
+    elif ml > 0:
+        agregar_filas("Agua", [{"id_paciente": pid, "fecha": fecha, "ml": ml}], espera=False, quien=pid)
 
 
 def ml_texto(ml: int) -> str:
@@ -1729,14 +1601,20 @@ def ml_texto(ml: int) -> str:
     return f"{ml} ml" if ml < 1000 else f"{ml / 1000:.2f}".rstrip("0").rstrip(".") + " L"
 
 
+@por_version("Menus")
+def comidas_por_dia(pid: str, fecha_menu) -> dict:
+    """{día: cuántas comidas tiene} de ese menú."""
+    por_fecha, _ = menus_de(pid)
+    m = menu_limpio(por_fecha[fecha_menu])
+    return {d: len(comidas_del_dia(m, d)) for d in DIAS}
+
+
+@por_version("Registro", "Menus")
 def dias_cumplidos(pid: str) -> set:
     """Días (AAAA-MM-DD) en que la paciente marcó al menos el 80% de sus comidas."""
-    registro = leer("Registro")
+    r = de_paciente("Registro", pid)
     por_fecha, _ = menus_de(pid)
-    if registro.empty or not por_fecha:
-        return set()
-    r = registro[registro["id_paciente"] == pid].copy()
-    if r.empty:
+    if r.empty or not por_fecha:
         return set()
     r["fecha"] = r["fecha"].apply(fecha_iso)
     fechas_menu = sorted(por_fecha)
@@ -1747,13 +1625,14 @@ def dias_cumplidos(pid: str) -> set:
         aplicables = [x for x in fechas_menu if x <= d]
         mf = max(aplicables) if aplicables else fechas_menu[0]
         if mf not in limpios:
-            limpios[mf] = menu_limpio(por_fecha[mf])
-        esperadas = len(comidas_del_dia(limpios[mf], DIAS[d.weekday()]))
+            limpios[mf] = comidas_por_dia(pid, mf)
+        esperadas = limpios[mf][DIAS[d.weekday()]]
         if esperadas and grupo["comida"].nunique() >= max(1, math.ceil(esperadas * 0.8)):
             ok.add(f)
     return ok
 
 
+@por_version("Registro", "Menus")
 def constancia(pid: str) -> dict:
     """Todo lo que se necesita para la racha, el nivel, el reto y las tarjetas."""
     hoy = ahora_mx().date()
@@ -1778,11 +1657,9 @@ def constancia(pid: str) -> dict:
             **rec.calcular_racha(dias, sin_menu, hoy)}
 
 
+@por_version("Agua")
 def dias_con_agua(pid: str, meta: int) -> int:
-    agua = leer("Agua")
-    if agua.empty:
-        return 0
-    a = agua[agua["id_paciente"] == pid].copy()
+    a = de_paciente("Agua", pid)
     if a.empty:
         return 0
     # Con 5% de margen, por los días que se anotaron en vasos (no todos los vasos son de 250 ml)
@@ -2031,11 +1908,10 @@ def datos_tarjeta(pid: str, p: dict) -> dict:
 
     d["racha_mejor"] = constancia(pid)["mejor"]
 
-    registro = leer("Registro")
-    d["comidas"] = int((registro["id_paciente"] == pid).sum()) if not registro.empty else 0
-    agua = leer("Agua")
+    d["comidas"] = len(de_paciente("Registro", pid))
+    agua = de_paciente("Agua", pid)
     if not agua.empty:
-        d["agua"] = int(en_ml(agua[agua["id_paciente"] == pid]).sum())
+        d["agua"] = int(en_ml(agua).sum())
     d["consultas"] = consultas_de(pid)
     return d
 
@@ -2433,8 +2309,7 @@ def formulario_contrasena(p: dict, pedir_actual: bool, clave: str) -> bool:
     elif verificar(nueva, guardada):
         st.error("Elige una contraseña diferente a la anterior.")
     else:
-        actualizar_celda("Pacientes", idx, "contrasena", crear_hash(nueva))
-        actualizar_celda("Pacientes", idx, "cambiar_pwd", "NO")
+        bd.actualizar_celdas("Pacientes", idx, {"contrasena": crear_hash(nueva), "cambiar_pwd": "NO"})
         st.session_state.paciente["cambiar_pwd"] = "NO"
         return True
     return False
@@ -2453,21 +2328,20 @@ def pantalla_primera_contrasena():
 
 
 # ================================================================ Vista paciente
+@por_version("Registro")
 def comidas_hechas(pid: str, fecha: str) -> set:
-    registro = leer("Registro")
-    if registro.empty:
-        return set()
-    r = registro[registro["id_paciente"] == pid]
-    return set(r.loc[r["fecha"].apply(fecha_iso) == fecha, "comida"])
+    r = de_paciente("Registro", pid)
+    return set(r.loc[r["fecha"].apply(fecha_iso) == fecha, "comida"]) if not r.empty else set()
 
 
 def al_marcar(pid: str, fecha: str, comida: str):
     """La acción del botón "Ya lo comí": marca la comida, o la desmarca si ya estaba."""
     def marcar():
         if comida in comidas_hechas(pid, fecha):
-            borrar_donde("Registro", id_paciente=pid, fecha=fecha, comida=comida)
+            borrar_donde("Registro", espera=False, quien=pid, id_paciente=pid, fecha=fecha, comida=comida)
         else:
-            agregar_filas("Registro", [{"id_paciente": pid, "fecha": fecha, "comida": comida, "kcal": ""}])
+            agregar_filas("Registro", [{"id_paciente": pid, "fecha": fecha, "comida": comida, "kcal": ""}],
+                          espera=False, quien=pid)
     return marcar
 
 
@@ -2590,7 +2464,7 @@ def pac_inicio(p: dict, pid: str, ahora: datetime):
     else:
         vacio("🍽️", "Tu nutrióloga aún no te ha asignado un menú.")
 
-    proxima = proximas_de(pid, citas_limpias(leer("Citas")), ahora)
+    proxima = proximas_de(pid, citas_todas(), ahora)
     cuadro_agua(pid, hoy_iso, meta_agua_menu(m) or meta_agua_de(p))
     cuadro_cita(proxima)
     if tarjetas:
@@ -2619,6 +2493,7 @@ def pac_menu(p: dict, pid: str, ahora: datetime):
                 ),
             )
         m = menu_limpio(por_fecha[elegido]) if por_fecha else pd.DataFrame()
+        clave_menu = (pid, str(elegido), bd.version("Menus"))
 
         vistas = []
         if not m.empty:
@@ -2659,10 +2534,10 @@ def pac_menu(p: dict, pid: str, ahora: datetime):
                 st.caption(f"Tu plan: **{kcal_dia:,} kcal** diarias")
 
         elif vista == "Semana":
-            st.html(menu_semana_html(m))
+            st.html(bd.recordar(("semana", *clave_menu), lambda: menu_semana_html(m)))
 
         else:  # Súper
-            secciones, libres = lista_super(m)
+            secciones, libres = bd.recordar(("super", *clave_menu), lambda: lista_super(m))
             if not secciones:
                 vacio("🛒", "No pude armar la lista con este menú.")
             else:
@@ -2680,7 +2555,7 @@ def pac_menu(p: dict, pid: str, ahora: datetime):
             try:
                 d1.download_button(
                     "📥 Descargar en Excel",
-                    menu_excel(m, str(p["nombre"]), elegido),
+                    bd.recordar(("excel", *clave_menu), lambda: menu_excel(m, str(p["nombre"]), elegido)),
                     file_name=f"Menu {p['nombre']} {elegido:%d-%m-%Y}.xlsx",
                     mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                     width="stretch",
@@ -2691,7 +2566,8 @@ def pac_menu(p: dict, pid: str, ahora: datetime):
             try:
                 d2.download_button(
                     "📄 Descargar en PDF",
-                    menu_pdf(m, p, elegido, ultimo_peso(pid)),
+                    bd.recordar(("pdf", *clave_menu, bd.version("Mediciones"), bd.version("Pacientes")),
+                                   lambda: menu_pdf(m, p, elegido, ultimo_peso(pid))),
                     file_name=f"Menu {p['nombre']} {elegido:%d-%m-%Y}.pdf",
                     mime="application/pdf",
                     width="stretch",
@@ -2759,6 +2635,7 @@ def capas_foto(total, este_mes, racha, fecha, nombre, resultados, version):
     return tarjetas.datos_foto(total, este_mes, racha, fecha, nombre, resultados)
 
 
+@por_version("Mediciones")
 def resultados_de(pid: str) -> dict:
     """{opción: (valor, etiqueta)} con lo que ha cambiado desde su primera medición. Solo lo que tiene 2 o más registros."""
     med = mediciones_de(pid)
@@ -2900,7 +2777,7 @@ def pac_logros(p: dict, pid: str, ahora: datetime):
 
 
 def pac_citas(p: dict, pid: str, ahora: datetime):
-    citas = citas_limpias(leer("Citas"))
+    citas = citas_todas()
     mias = citas[
         (citas["id_paciente"] == pid)
         & (citas["estado"] == "agendada")
@@ -2943,7 +2820,7 @@ def pac_citas(p: dict, pid: str, ahora: datetime):
 
             if st.button("Agendar cita", type="primary", width="stretch"):
                 # Volver a leer en vivo por si alguien tomó el horario hace un momento
-                actuales = citas_limpias(_vivo("Citas"))
+                actuales = citas_limpias(vivo("Citas"))
                 inicio = datetime.strptime(f"{dia} {hora}", "%Y-%m-%d %H:%M")
                 tomado = (
                     (actuales["estado"] == "agendada") & (actuales["inicio"] == inicio)
@@ -3006,9 +2883,10 @@ def horarios_libres(citas: pd.DataFrame, ahora: datetime) -> dict:
 
 
 # ================================================================ Panel: seguimiento, horario y pagos
+@por_version("Citas", "Mediciones")
 def consultas_de(pid: str) -> int:
     """Días distintos con cita atendida o con medición (lo de antes de la app solo tiene medición)."""
-    citas = citas_limpias(leer("Citas"))
+    citas = citas_todas()
     atendidas = citas[(citas["id_paciente"] == pid) & (citas["estado"] == "atendida")]
     return len(set(atendidas["fecha"]) | {str(f.date()) for f in mediciones_de(pid)["fecha"]})
 
@@ -3018,17 +2896,16 @@ def alertas_seguimiento(pacientes: pd.DataFrame, citas: pd.DataFrame, ahora: dat
     if pacientes.empty:
         return []
     registro = leer("Registro")
-    if not registro.empty:
-        registro = registro.copy()
-        registro["fecha"] = registro["fecha"].apply(fecha_iso)
     hace7 = str(ahora.date() - timedelta(days=6))
+    marcaron = set() if registro.empty else set(registro.loc[registro["fecha"].apply(fecha_iso) >= hace7, "id_paciente"])
+    citas_por = dict(tuple(citas.dropna(subset=["inicio"]).groupby("id_paciente"))) if not citas.empty else {}
     resultado = []
     for _, fila in pacientes.iterrows():
         if str(fila.get("activo", "")).upper() != "SI":
             continue
         pid = fila["id_paciente"]
         motivos = []
-        suyas = citas[citas["id_paciente"] == pid].dropna(subset=["inicio"])
+        suyas = citas_por.get(pid, citas.iloc[0:0])
         proxima = suyas[(suyas["estado"] == "agendada") & (suyas["inicio"] > ahora)]
         fechas = [*suyas.loc[suyas["estado"] == "atendida", "inicio"], *mediciones_de(pid)["fecha"]]
         if proxima.empty:
@@ -3045,10 +2922,7 @@ def alertas_seguimiento(pacientes: pd.DataFrame, citas: pd.DataFrame, ahora: dat
             dias_menu = (pd.Timestamp(ahora.date()) - vigente).days
             if dias_menu > 45:
                 motivos.append(f"menú de hace {dias_menu} días")
-            sin_marcar = registro.empty or registro[
-                (registro["id_paciente"] == pid) & (registro["fecha"] >= hace7)
-            ].empty
-            if sin_marcar:
+            if pid not in marcaron:
                 motivos.append("no ha marcado comidas en 7 días")
         if motivos:
             resultado.append((pid, str(fila["nombre"]), motivos))
@@ -3075,10 +2949,12 @@ def editar_horario():
     st.caption("Palomea los horarios en que das consulta. Las citas ya agendadas no se modifican.")
     if st.button("Guardar horario", type="primary"):
         filas = [[d, fila["Hora"]] for d in DIAS for _, fila in editado.iterrows() if fila[d]]
-        ws = hoja("Horarios")
-        reintentar(ws.clear)
-        reintentar(ws.append_rows, [["dia_semana", "hora"]] + filas, value_input_option="RAW")
-        invalidar("Horarios")
+
+        def reescribir(ws):
+            ws.clear()
+            ws.append_rows([["dia_semana", "hora"]] + filas, value_input_option="RAW")
+
+        bd.con_hoja("Horarios", reescribir)
         st.toast("Horario guardado ✅")
         st.rerun()
 
@@ -3141,7 +3017,7 @@ def seccion_pagos(pacientes: pd.DataFrame, nombres: dict):
     metodos = ["Efectivo", "Transferencia", "Tarjeta"]
 
     # Citas atendidas sin pago
-    citas = citas_limpias(leer("Citas"))
+    citas = citas_todas()
     pagadas = set(pagos["id_cita"].astype(str)) if "id_cita" in pagos.columns else set()
     sin_pago = citas[
         (citas["estado"] == "atendida")
@@ -3507,7 +3383,7 @@ def subir_importacion(plan: dict):
     primera = {}
     for x in plan["mediciones"]:
         primera[x["quien"]] = min(primera.get(x["quien"], x["fecha"]), x["fecha"])
-    vivos = _vivo("Pacientes")
+    vivos = vivo("Pacientes")
     ids = vivos["id_paciente"] if not vivos.empty else pd.Series(dtype=str)
     siguiente = int(siguiente_id(ids, "P")[1:])
     codigo_de, accesos, filas = {}, [], []
@@ -3624,30 +3500,23 @@ def seccion_importar(pacientes: pd.DataFrame):
 
 
 # ================================================================ Panel: inicio
-@st.cache_data(ttl=180, show_spinner=False)
-def cumplimiento_semana(pids: tuple, hoy: str, versiones: tuple) -> dict:
+@por_version("Registro", "Menus")
+def cumplimiento_de(pids: tuple) -> dict:
     """{paciente: (comidas marcadas, comidas del plan, días con registro)} de los últimos 7 días, solo con menú."""
-    registro = leer("Registro")
-    dias = [datetime.strptime(hoy, "%Y-%m-%d").date() - timedelta(days=n) for n in range(7)]
-    if not registro.empty:
-        registro["fecha"] = registro["fecha"].apply(fecha_iso)
-        registro = registro[registro["fecha"].isin([str(d) for d in dias])]
-        registro = registro.drop_duplicates(["id_paciente", "fecha", "comida"])
+    hoy = ahora_mx().date()
+    dias = [hoy - timedelta(days=n) for n in range(7)]
+    recientes = {str(d) for d in dias}
     salida = {}
     for pid in pids:
         por_fecha, vigente = menus_de(pid)
         if not por_fecha:
             continue
-        m = menu_limpio(por_fecha[vigente])
-        plan = sum(len(comidas_del_dia(m, DIAS[d.weekday()])) for d in dias)
-        suyas = registro[registro["id_paciente"] == pid] if not registro.empty else registro
-        salida[pid] = (len(suyas), plan, int(suyas["fecha"].nunique()) if len(suyas) else 0)
+        por_dia = comidas_por_dia(pid, vigente)
+        plan = sum(por_dia[DIAS[d.weekday()]] for d in dias)
+        r = de_paciente("Registro", pid)
+        marcadas = {(f, c) for f, c in zip(r["fecha"].apply(fecha_iso), r["comida"]) if f in recientes} if not r.empty else set()
+        salida[pid] = (len(marcadas), plan, len({f for f, _ in marcadas}))
     return salida
-
-
-def cumplimiento_de(pids) -> dict:
-    v = _memoria()["versiones"]
-    return cumplimiento_semana(tuple(pids), str(ahora_mx().date()), (v.get("Registro", 0), v.get("Menus", 0)))
 
 
 def pct(hechas: int, plan: int) -> int:
@@ -3656,7 +3525,7 @@ def pct(hechas: int, plan: int) -> int:
 
 def panel_inicio(pacientes: pd.DataFrame, nombres: dict, telefonos: dict):
     ahora = ahora_mx()
-    citas = citas_limpias(leer("Citas"))
+    citas = citas_todas()
     agendadas = citas[citas["estado"] == "agendada"].dropna(subset=["inicio"])
     hoy = agendadas[agendadas["inicio"].dt.date == ahora.date()].sort_values("inicio")
     activas = pacientes[pacientes["activo"].astype(str).str.strip().str.upper() == "SI"]
@@ -3706,7 +3575,7 @@ def panel_inicio(pacientes: pd.DataFrame, nombres: dict, telefonos: dict):
     with der:
         st.subheader("Cómo van esta semana")
         st.caption("Comidas marcadas en los últimos 7 días.")
-        datos = cumplimiento_de(activas["id_paciente"])
+        datos = cumplimiento_de(tuple(activas["id_paciente"]))
         if not datos:
             st.caption("Aparecerán aquí cuando tengan un menú asignado.")
         for pid_c, (hechas, plan, _) in sorted(datos.items(), key=lambda x: -pct(x[1][0], x[1][1])):
@@ -3768,7 +3637,7 @@ def panel_nutriologa():
     # ---------------------------------------------------------- Agenda
     with tab_agenda:
         ahora = ahora_mx()
-        citas = citas_limpias(leer("Citas"))
+        citas = citas_todas()
         agendadas = citas[citas["estado"] == "agendada"].dropna(subset=["inicio"])
         hoy = agendadas[agendadas["inicio"].dt.date == ahora.date()]
         proximas = agendadas[agendadas["inicio"] > ahora].sort_values("inicio")
@@ -3971,16 +3840,17 @@ def panel_nutriologa():
                     )
                     guardar_datos = st.form_submit_button("Guardar datos", type="primary")
                 if guardar_datos:
-                    for col, val in {
+                    nuevos = {
                         "telefono": tel_n.strip(),
                         "objetivo": obj_n.strip(),
                         "fecha_nacimiento": str(nac_n) if nac_n else "",
                         "estatura_m": est_n if est_n else "",
                         "meta_peso": meta_n if meta_n else "",
                         "meta_agua": agua_n,
-                    }.items():
-                        if str(val) != str(fila_p.get(col, "")):
-                            actualizar_celda("Pacientes", idx, col, val)
+                    }
+                    cambios = {c: v for c, v in nuevos.items() if str(v) != str(fila_p.get(c, ""))}
+                    if cambios:
+                        bd.actualizar_celdas("Pacientes", idx, cambios)
                     st.toast("Datos guardados ✅")
                     st.rerun()
 
@@ -3990,8 +3860,7 @@ def panel_nutriologa():
                     if len(nueva) < 6:
                         st.error("Mínimo 6 caracteres.")
                     else:
-                        actualizar_celda("Pacientes", idx, "contrasena", crear_hash(nueva))
-                        actualizar_celda("Pacientes", idx, "cambiar_pwd", "SI")
+                        bd.actualizar_celdas("Pacientes", idx, {"contrasena": crear_hash(nueva), "cambiar_pwd": "SI"})
                         st.success("Listo. Al entrar se le pedirá crear una nueva.")
                 activa = str(pacientes.loc[idx, "activo"]).upper() == "SI"
                 if st.button("Desactivar acceso" if activa else "Activar acceso", key=f"act_{pid}"):
@@ -4058,7 +3927,7 @@ def panel_nutriologa():
         pid = elegir_paciente(pacientes, "pac_med", etiqueta_fija=True)
         if pid:
             # Cumplimiento de los últimos 7 días (comidas que la paciente marcó)
-            datos = cumplimiento_de([pid]).get(pid)
+            datos = cumplimiento_de((pid,)).get(pid)
             if datos:
                 hechas, plan, con_registro = datos
                 c1, c2, c3 = st.columns(3)
@@ -4252,7 +4121,7 @@ def panel_nutriologa():
 4. El paciente ve siempre el más reciente."""
                     )
                 if st.button("🔄 Buscar PDFs nuevos", key=f"buscar_pdf_{pid}"):
-                    listar_pdfs.clear()
+                    bd.olvidar("pdfs")
                     st.rerun()
 
     # ---------------------------------------------------------- Pagos
@@ -4261,6 +4130,10 @@ def panel_nutriologa():
 
 
 # ================================================================ Arranque
+_info, _libro = _credenciales_info()
+bd.configurar(lambda: Credentials.from_service_account_info(_info, scopes=SCOPES), _libro,
+                 ["Pacientes", "Menus", "Registro", "Agua", "Mediciones", "Citas", "Horarios", "Bloqueos", "Pagos", "NotasPrivadas"],
+                 HOJAS_NUEVAS)
 if st.session_state.get("admin"):
     panel_nutriologa()
 elif "paciente" in st.session_state:
@@ -4270,6 +4143,13 @@ elif "paciente" in st.session_state:
     elif str(paciente.get("cambiar_pwd", "")).strip().upper() == "SI":
         pantalla_primera_contrasena()
     else:
+        if bd.fallo(paciente["id_paciente"]):
+            st.toast("No se guardó tu último cambio. Revisa tu conexión y vuelve a marcarlo.", icon="⚠️")
         vista_paciente()
 else:
+    bd.precargar()  # mientras escriben su contraseña, los datos ya vienen en camino
+    try:
+        listar_pdfs(espera=False)
+    except Exception:
+        pass
     pantalla_login()
