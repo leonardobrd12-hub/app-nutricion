@@ -2115,6 +2115,8 @@ def tarjeta_png(d: dict, paleta: str, resultados: tuple) -> bytes:
         grande, l1, l2 = f"{n} días", "mi mejor racha", "cumpliendo mi menú"
     elif d.get("comidas", 0) > 0:
         grande, l1, l2 = f"{d['comidas']}", "comidas cumplidas", "de mi plan de alimentación"
+    elif d.get("dias_plan", 0) >= 2:
+        grande, l1, l2 = f"{d['dias_plan']} días", "en mi plan", "con mi nutrióloga"
     else:
         grande, l1, l2 = "Día 1", "empezando mi plan", "con mi nutrióloga"
     fg = sans_b(210)
@@ -2134,7 +2136,7 @@ def tarjeta_png(d: dict, paleta: str, resultados: tuple) -> bytes:
         filas.append(("Agua que he tomado", ml_texto(round(d["agua"], -2) if d["agua"] >= 1000 else d["agua"])))
     if d.get("consultas"):
         filas.append(("Consultas", f"{d['consultas']}"))
-    if d.get("dias_plan"):
+    if d.get("dias_plan") and l1 != "en mi plan":
         filas.append(("Días en mi plan", f"{d['dias_plan']}"))
     filas = filas[:5]
 
@@ -3186,9 +3188,23 @@ COLUMNAS_IMPORTAR = {
         ("Notas para el paciente", "notas", ""),
     ],
 }
+# Hojas opcionales. "Registro diario" se lee si viene en el archivo, pero no sale en la plantilla:
+# de antes de la app no hay comidas marcadas; sirve para pruebas o para traer datos de otra app.
+OPCIONALES = {
+    "Menus": [
+        ("Nombre completo o código", "quien", "EJEMPLO Ana Pérez López"), ("Vigente desde", "fecha", "10/12/2026"),
+        ("Día (o Todos)", "dia", "Todos"), ("Tiempo de comida", "comida", "Desayuno"),
+        ("Platillo", "platillo", "2 huevos + 2 tortillas de maíz"), ("Kcal diarias", "kcal_dia", 1600),
+    ],
+    "Registro diario": [
+        ("Nombre completo o código", "quien", ""), ("Fecha", "fecha", ""),
+        ("Comidas cumplidas", "comidas", ""), ("Agua (ml)", "agua_ml", ""),
+    ],
+}
+TODAS_HOJAS = {**COLUMNAS_IMPORTAR, **OPCIONALES}
 # Fuera de estos límites se marca como duda en vez de subirlo
 LIMITES = {"peso_kg": (20, 350), "meta_peso": (20, 350), "cintura_cm": (30, 250), "cadera_cm": (30, 250),
-           "grasa_pct": (2, 75), "musculo_pct": (5, 75), "estatura_m": (1.0, 2.3), "meta_agua": (250, 8000)}
+           "grasa_pct": (2, 75), "musculo_pct": (5, 75), "estatura_m": (1.0, 2.3), "meta_agua": (250, 8000), "kcal_dia": (600, 6000), "agua_ml": (0, 10000)}
 
 
 def tabla_html(encabezados: list, filas: list) -> str:
@@ -3225,7 +3241,7 @@ def excel_de(hojas: dict) -> bytes:
 
 
 def plantilla_importar() -> bytes:
-    return excel_de({h: ([c[0] for c in cols], [[c[2] for c in cols]]) for h, cols in COLUMNAS_IMPORTAR.items()})
+    return excel_de({h: ([c[0] for c in cols], [[c[2] for c in cols]]) for h, cols in {**COLUMNAS_IMPORTAR, "Menus": OPCIONALES["Menus"]}.items()})
 
 
 def fecha_excel(valor):
@@ -3246,7 +3262,7 @@ def leer_importacion(archivo, pacientes: pd.DataFrame) -> dict:
     libro = pd.read_excel(archivo, sheet_name=None, dtype=object)
     hojas_x = {sin_acentos(h): df for h, df in libro.items()}
     dudas, datos = [], {}
-    for h, cols in COLUMNAS_IMPORTAR.items():
+    for h, cols in TODAS_HOJAS.items():
         df = hojas_x.get(sin_acentos(h))
         if df is None:
             if h == "Pacientes":
@@ -3275,7 +3291,7 @@ def leer_importacion(archivo, pacientes: pd.DataFrame) -> dict:
     def revisar(h, n, r, campos_num, campos_fecha):
         """Convierte números y fechas; lo que no cuadra se anota y regresa False."""
         bien = True
-        titulo = {campo: t for t, campo, _ in COLUMNAS_IMPORTAR[h]}
+        titulo = {campo: t for t, campo, _ in TODAS_HOJAS[h]}
         for c in campos_num:
             if str(r[c]) == "":
                 continue
@@ -3339,23 +3355,31 @@ def leer_importacion(archivo, pacientes: pd.DataFrame) -> dict:
     previas = leer("Mediciones")
     ya_medidas = set(zip(previas["id_paciente"], previas["fecha"].apply(fecha_iso))) if not previas.empty else set()
     mediciones, omitidas, en_archivo = [], 0, set()
-    for n, r in datos["Mediciones"]:
+
+    def de_quien(h, n, r):
+        """Código si ya está en la app, clave si es nuevo en este archivo, o None (y queda anotado)."""
         texto, clave = str(r["quien"]).strip().upper(), normalizar_nombre(r["quien"])
         if texto in codigos:
             quien = texto
         elif clave in claves_nuevas:
             quien = clave
         elif clave in repetidos_app:
-            dudas.append(("Mediciones", n, f"En la app hay más de un «{r['quien']}»: escribe su código."))
-            continue
+            dudas.append((h, n, f"En la app hay más de un «{r['quien']}»: escribe su código."))
+            return None
         elif clave in existentes:
             quien = existentes[clave]
         else:
             motivo = "tiene una duda en la hoja Pacientes" if clave in malos else "no está en la hoja Pacientes ni en la app"
-            dudas.append(("Mediciones", n, f"«{r['quien']}» {motivo}."))
-            continue
+            dudas.append((h, n, f"«{r['quien']}» {motivo}."))
+            return None
         if str(r["fecha"]) == "":
-            dudas.append(("Mediciones", n, "Falta la fecha."))
+            dudas.append((h, n, "Falta la fecha."))
+            return None
+        return quien
+
+    for n, r in datos["Mediciones"]:
+        quien = de_quien("Mediciones", n, r)
+        if quien is None:
             continue
         medidas = ("peso_kg", "cintura_cm", "cadera_cm", "grasa_pct", "musculo_pct")
         if not revisar("Mediciones", n, r, medidas, ("fecha",)):
@@ -3369,7 +3393,57 @@ def leer_importacion(archivo, pacientes: pd.DataFrame) -> dict:
         else:
             en_archivo.add((quien, r["fecha"]))
             mediciones.append({**r, "quien": quien})
-    return {"nuevos": nuevos, "ya_estaban": ya_estaban, "mediciones": mediciones, "omitidas": omitidas, "dudas": dudas}
+
+    # --- Menús: si ya tiene uno con esa misma fecha, se respeta el de la app
+    def claves_de(hoja_n, *cols):
+        df = leer(hoja_n)
+        if df.empty:
+            return set()
+        return set(zip(*[df[c].apply(fecha_iso) if c.startswith("fecha") else df[c] for c in ("id_paciente", *cols)]))
+
+    con_menu, menus, casillas = claves_de("Menus", "fecha_inicio"), [], set()
+    for n, r in datos["Menus"]:
+        quien = de_quien("Menus", n, r)
+        if quien is None or not revisar("Menus", n, r, ("kcal_dia",), ("fecha",)):
+            continue
+        dia = next((d for d in ["Todos", *DIAS] if sin_acentos(d) == sin_acentos(str(r["dia"] or "Todos").strip())), None)
+        comida = next((c for c in [*ORDEN_COMIDAS, "Agua"] if sin_acentos(c) == sin_acentos(str(r["comida"]).strip())), None)
+        if dia is None or comida is None:
+            dudas.append(("Menus", n, f"No reconozco «{r['dia'] if dia is None else r['comida']}»."))
+        elif not str(r["platillo"]).strip():
+            dudas.append(("Menus", n, "Falta el platillo."))
+        elif (quien, r["fecha"], dia, comida) in casillas:
+            dudas.append(("Menus", n, f"Ya hay otro renglón para {comida}, {dia}, en ese menú."))
+        elif (quien, r["fecha"]) in con_menu:
+            omitidas += 1
+        else:
+            casillas.add((quien, r["fecha"], dia, comida))
+            menus.append({"quien": quien, "fecha_inicio": r["fecha"], "dia": dia, "comida": comida, "titulo": "",
+                          "platillo": str(r["platillo"]).strip(), "notas": "", "kcal_dia": r["kcal_dia"]})
+
+    # --- Comidas marcadas y agua de cada día
+    ya_reg, ya_agua, registros, aguas = claves_de("Registro", "fecha", "comida"), claves_de("Agua", "fecha"), [], []
+    for n, r in datos["Registro diario"]:
+        quien = de_quien("Registro diario", n, r)
+        if quien is None or not revisar("Registro diario", n, r, ("agua_ml",), ("fecha",)):
+            continue
+        for nombre_c in [x.strip() for x in str(r["comidas"]).split(",") if x.strip()]:
+            comida = next((c for c in ORDEN_COMIDAS[:-1] if sin_acentos(c) == sin_acentos(nombre_c)), None)
+            if comida is None:
+                dudas.append(("Registro diario", n, f"No reconozco «{nombre_c}»."))
+            elif (quien, r["fecha"], comida) in ya_reg:
+                omitidas += 1
+            else:
+                ya_reg.add((quien, r["fecha"], comida))
+                registros.append({"quien": quien, "fecha": r["fecha"], "comida": comida, "kcal": ""})
+        if r["agua_ml"]:
+            if (quien, r["fecha"]) in ya_agua:
+                omitidas += 1
+            else:
+                ya_agua.add((quien, r["fecha"]))
+                aguas.append({"quien": quien, "fecha": r["fecha"], "ml": int(r["agua_ml"])})
+    return {"nuevos": nuevos, "ya_estaban": ya_estaban, "mediciones": mediciones, "menus": menus,
+            "registros": registros, "aguas": aguas, "omitidas": omitidas, "dudas": dudas}
 
 
 def contrasena_temporal() -> str:
@@ -3402,12 +3476,33 @@ def subir_importacion(plan: dict):
         agregar_filas("Pacientes", filas)
     # Antes de seguir: si fallaran las mediciones, las contraseñas ya creadas no se pierden
     st.session_state.importado = {"accesos": accesos, "mediciones": 0}
-    if plan["mediciones"]:
-        agregar_filas("Mediciones", [
+    for clave, hoja_n in (("mediciones", "Mediciones"), ("menus", "Menus"), ("registros", "Registro"), ("aguas", "Agua")):
+        if not plan[clave]:
+            continue
+        orden = "fecha_inicio" if clave == "menus" else "fecha"
+        agregar_filas(hoja_n, [
             {"id_paciente": codigo_de.get(x["quien"], x["quien"]), **{c: v for c, v in x.items() if c != "quien"}}
-            for x in sorted(plan["mediciones"], key=lambda x: (x["quien"], x["fecha"]))
+            for x in sorted(plan[clave], key=lambda x: (x["quien"], x[orden]))
         ])
-        st.session_state.importado["mediciones"] = len(plan["mediciones"])
+        st.session_state.importado[clave] = len(plan[clave])
+    st.session_state.importado["resumen"] = resumen_importar(plan)
+
+
+def resumen_importar(plan: dict) -> str:
+    menus = len({(x["quien"], x["fecha_inicio"]) for x in plan["menus"]})
+    dias = len({(x["quien"], x["fecha"]) for x in plan["registros"] + plan["aguas"]})
+    partes = []
+    if plan["nuevos"]:
+        partes.append(plural(len(plan["nuevos"]), "paciente nuevo", "pacientes nuevos"))
+    if plan["mediciones"]:
+        partes.append(plural(len(plan["mediciones"]), "medición", "mediciones"))
+    if menus:
+        partes.append(plural(menus, "menú", "menús"))
+    if dias:
+        partes.append(plural(dias, "día con comidas y agua", "días con comidas y agua"))
+    if len(partes) < 2:
+        return partes[0] if partes else "nada nuevo"
+    return ", ".join(partes[:-1]) + " y " + partes[-1]
 
 
 def mensaje_acceso(a: dict) -> str:
@@ -3419,8 +3514,8 @@ def mensaje_acceso(a: dict) -> str:
 
 def mostrar_importado():
     hecho = st.session_state.importado
-    st.success(f"Listo: {plural(len(hecho['accesos']), 'paciente nuevo', 'pacientes nuevos')} y "
-               f"{plural(hecho['mediciones'], 'medición', 'mediciones')}.")
+    st.success(f"Listo: {hecho['resumen']}." if "resumen" in hecho else
+               "Se crearon los pacientes, pero no se terminó de subir lo demás. Sube el mismo archivo otra vez: no se duplica nada.")
     if hecho["accesos"]:
         st.warning("Descarga los accesos ahora: por seguridad, las contraseñas no se pueden volver a ver. "
                    "Si se pierde alguna, usa Restablecer contraseña.")
@@ -3445,7 +3540,7 @@ def seccion_importar(pacientes: pd.DataFrame):
     if "importado" in st.session_state:
         mostrar_importado()
         return
-    st.markdown("Crea de una vez a los pacientes que ya atiendes, con todas sus mediciones anteriores. "
+    st.markdown("Crea de una vez a los pacientes que ya atiendes, con sus mediciones anteriores y su menú actual. "
                 "La app les genera su código y una contraseña temporal.")
     st.download_button("📄 Descargar plantilla", plantilla_importar(), file_name="plantilla_pacientes.xlsx",
                        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", key="plantilla_importar")
@@ -3457,23 +3552,22 @@ def seccion_importar(pacientes: pd.DataFrame):
     except Exception:
         st.error("No pude leer el archivo. Usa la plantilla y guárdala como .xlsx.")
         return
-    st.markdown(f"**{plural(len(plan['nuevos']), 'paciente nuevo', 'pacientes nuevos')}** y "
-                f"**{plural(len(plan['mediciones']), 'medición', 'mediciones')}** listos para subir.")
+    st.markdown(f"Listo para subir: **{resumen_importar(plan)}**.")
     if plan["nuevos"]:
         cuantas = pd.Series([x["quien"] for x in plan["mediciones"]], dtype=str).value_counts()
         st.html(tabla_html(["Nombre", "Teléfono", "Inició", "Mediciones"], [
             [x["nombre"], x["telefono"] or "—", x["fecha_alta"] or "con su primera medición", int(cuantas.get(x["clave"], 0))]
             for x in plan["nuevos"]]))
     if plan["ya_estaban"]:
-        st.info("Ya están en la app, no se crean otra vez (solo se agregan sus mediciones nuevas): "
+        st.info("Ya están en la app, no se crean otra vez (solo se agrega lo que les falte): "
                 + ", ".join(f"{n} ({c})" for c, n in plan["ya_estaban"].items()))
     if plan["omitidas"]:
-        st.caption(f"{plural(plan['omitidas'], 'medición ya estaba guardada', 'mediciones ya estaban guardadas')} y no se repite.")
+        st.caption(f"{plural(plan['omitidas'], 'dato ya estaba guardado', 'datos ya estaban guardados')} y no se repite.")
     if plan["dudas"]:
         st.warning(f"{plural(len(plan['dudas']), 'renglón con duda', 'renglones con dudas')}: esto **no** se sube. "
                    "Corrígelo en el Excel y vuelve a subir el archivo; lo que ya se guardó no se duplica.")
         st.html(tabla_html(["Hoja", "Renglón", "Qué revisar"], plan["dudas"]))
-    if (plan["nuevos"] or plan["mediciones"]) and st.button("Subir a la app", type="primary", key="subir_importar"):
+    if any(plan[k] for k in ("nuevos", "mediciones", "menus", "registros", "aguas")) and st.button("Subir a la app", type="primary", key="subir_importar"):
         with st.spinner("Subiendo…"):
             subir_importacion(plan)
         st.rerun()
