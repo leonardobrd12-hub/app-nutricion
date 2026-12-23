@@ -2815,7 +2815,7 @@ def compartir(p: dict, pid: str, c: dict):
 
 def pac_logros(p: dict, pid: str, ahora: datetime):
     c = constancia(pid)
-    st.subheader("Comparte en Instagram")
+    st.subheader("Comparte tus logros en Instagram")
     compartir(p, pid, c)
 
     st.subheader(f"Reto de {MESES_LARGOS[ahora.month - 1]}")
