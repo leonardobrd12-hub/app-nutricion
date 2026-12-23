@@ -1,9 +1,11 @@
 import hashlib
 import hmac
 import html
+import importlib
 import math
 import os
 import re
+import time
 import unicodedata
 from datetime import datetime, timedelta, timezone
 from urllib.parse import quote
@@ -15,8 +17,19 @@ import streamlit as st
 from google.auth.transport.requests import AuthorizedSession
 from google.oauth2.service_account import Credentials
 
-# ---------------------------------------------------------------- Marca (logo de Sofia Gauna)
-MARCA_NOMBRE = "Sofia Gauna"
+import recompensas as rec
+
+if getattr(rec, "VERSION", 0) != 1:  # quedó en memoria una versión vieja: se vuelve a leer el archivo
+    rec = importlib.reload(rec)
+try:
+    import tarjetas
+    if getattr(tarjetas, "VERSION", 0) != 1:
+        tarjetas = importlib.reload(tarjetas)
+except Exception:
+    tarjetas = None  # si falta tarjetas.py la app funciona igual, solo sin las tarjetas con foto y calendario
+
+# ---------------------------------------------------------------- Marca (logo de Sofía Gauna)
+MARCA_NOMBRE = "Sofía Gauna"
 MARCA_SUB = "NUTRIÓLOGA"
 CARPETA_APP = os.path.dirname(os.path.abspath(__file__))
 
@@ -69,28 +82,30 @@ def logo_horizontal() -> str:
         f'<div><div class="m-nombre">{MARCA_NOMBRE}</div><div class="m-sub">{MARCA_SUB}</div></div></div>'
     )
 
-# Paleta: cremas y verdes suaves
-CREMA = "#F1E9DA"
-CREMA_2 = "#E2ECE3"
-BORDE = "#D8E5DA"
+# Paleta "Mercado": fondo blanco, verde de la marca y colores de fruta
+CREMA = "#FFFFFF"
+CREMA_2 = "#EFF6EC"
+BORDE = "#DCE9DA"
 SALVIA = "#7FA88A"
-VERDE = "#5E8B6C"
-VERDE_OSC = "#36594A"
-VERDE_CLARO = "#E5EFE2"
-TEXTO = "#33433A"
+VERDE = "#1F6B3E"
+VERDE_OSC = "#1F5B3A"
+VERDE_CLARO = "#DDEFD8"
+TEXTO = "#1D3327"
 
 ESTILO = f"""<style>
-@import url('https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800&family=Lora:wght@500;600;700&family=Cormorant+Garamond:wght@500&family=Montserrat:wght@500&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Fredoka:wght@400;500;600&family=Cormorant+Garamond:wght@500&family=Montserrat:wght@500&display=swap');
 
 html, body, .stApp, p, label, li, input, textarea, button, [data-testid="stMarkdownContainer"] {{
-  font-family: 'Nunito', sans-serif;
+  font-family: 'Fredoka', sans-serif;
 }}
 .stApp {{ background: {CREMA}; color: {TEXTO}; }}
-h1, h2, h3 {{ font-family: 'Lora', serif !important; color: {VERDE_OSC} !important; letter-spacing: -.3px; }}
+h1, h2, h3 {{ font-family: 'Fredoka', sans-serif !important; color: {VERDE_OSC} !important; letter-spacing: -.3px; }}
 h1 {{ font-size: 2.1rem !important; }}
 h3 {{ font-size: 1.25rem !important; margin-top: .6rem; }}
-.block-container {{ max-width: 780px; padding-top: 4.2rem; padding-bottom: 4rem; }}
-header[data-testid="stHeader"] {{ background: transparent; }}
+.block-container {{ max-width: 780px; padding-top: 1.8rem; padding-bottom: 4rem; }}
+header[data-testid="stHeader"] {{ visibility: hidden; }}
+html {{ -webkit-text-size-adjust: 100%; }}
+button, a, label, [role="tab"], [role="radio"] {{ touch-action: manipulation; }}
 footer {{ visibility: hidden; }}
 
 /* Pestañas como botones redondeados */
@@ -103,7 +118,7 @@ button[data-baseweb="tab"] {{
   border-radius: 999px !important; padding: 8px 16px !important; height: auto !important;
   background: transparent; color: {TEXTO}; white-space: nowrap;
 }}
-button[data-baseweb="tab"] p {{ font-weight: 700; font-size: .95rem; }}
+button[data-baseweb="tab"] p {{ font-weight:600; font-size: .95rem; }}
 button[data-baseweb="tab"][aria-selected="true"] {{
   background: #fff !important; color: {VERDE_OSC} !important;
   box-shadow: 0 2px 8px rgba(54, 89, 74, .12);
@@ -113,7 +128,7 @@ button[data-baseweb="tab"][aria-selected="true"] {{
 
 /* Botones */
 .stButton > button, .stDownloadButton > button, [data-testid="stFormSubmitButton"] > button {{
-  border-radius: 999px; font-weight: 700; padding: .55rem 1.3rem;
+  border-radius: 999px; font-weight:600; padding: .55rem 1.3rem;
   border: 1px solid {BORDE}; background: #fff; color: {VERDE_OSC};
   transition: all .15s ease;
 }}
@@ -143,8 +158,8 @@ input, textarea, [data-baseweb="select"] div {{ font-size: 16px !important; }}
   background: #fff; border: 1px solid {BORDE}; border-radius: 18px; padding: 14px 16px;
   box-shadow: 0 2px 10px rgba(54, 89, 74, .05);
 }}
-[data-testid="stMetricLabel"] p {{ font-weight: 700; color: {VERDE}; }}
-[data-testid="stMetricValue"] {{ font-family: 'Lora', serif; color: {VERDE_OSC}; }}
+[data-testid="stMetricLabel"] p {{ font-weight:600; color: {VERDE}; }}
+[data-testid="stMetricValue"] {{ font-family: 'Fredoka', sans-serif; color: {VERDE_OSC}; }}
 [data-testid="stExpander"] details {{ background: #fff; border-radius: 16px; border-color: {BORDE}; }}
 [data-testid="stAlert"] {{ border-radius: 14px; }}
 .stVegaLiteChart, [data-testid="stVegaLiteChart"] {{
@@ -159,12 +174,12 @@ input, textarea, [data-baseweb="select"] div {{ font-size: 16px !important; }}
   font-size: 42px; box-shadow: 0 0 0 8px {CREMA_2};
 }}
 .hero h1 {{ margin: 0; padding: 0; }}
-.hero p {{ color: #6b7a70; margin: .3rem 0 0; font-size: 1.02rem; }}
+.hero p {{ color: #55695D; margin: .3rem 0 0; font-size: 1.02rem; }}
 .saludo {{
   background: linear-gradient(135deg, #FFFFFF 0%, {VERDE_CLARO} 100%);
   border: 1px solid {BORDE}; border-radius: 22px; padding: 18px 20px; margin-bottom: 1rem;
 }}
-.saludo .s-hola {{ font-family: 'Lora', serif; font-size: 1.7rem; font-weight: 700; color: {VERDE_OSC}; }}
+.saludo .s-hola {{ font-family: 'Fredoka', sans-serif; font-size: 1.7rem; font-weight:600; color: {VERDE_OSC}; }}
 .saludo .s-sub {{ color: #5f6f64; margin-top: 2px; }}
 .chips {{ display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }}
 .chip {{
@@ -173,12 +188,12 @@ input, textarea, [data-baseweb="select"] div {{ font-size: 16px !important; }}
 }}
 .vacio {{
   text-align: center; background: #fff; border: 1px dashed {BORDE}; border-radius: 18px;
-  padding: 26px 16px; color: #6b7a70;
+  padding: 26px 16px; color: #55695D;
 }}
 .vacio .icono {{ font-size: 34px; }}
 
 @media (max-width: 640px) {{
-  .block-container {{ padding: 3.8rem .9rem 3rem; }}
+  .block-container {{ padding: 1.2rem .9rem 3rem; }}
   h1 {{ font-size: 1.7rem !important; }}
   .saludo .s-hola {{ font-size: 1.45rem; }}
   button[data-baseweb="tab"] {{ padding: 7px 12px !important; }}
@@ -190,54 +205,58 @@ st.html(ESTILO)
 def vacio(icono: str, texto: str):
     st.html(f'<div class="vacio"><div class="icono">{icono}</div>{html.escape(texto)}</div>')
 
+# Espacio entre la barra de secciones y la orilla de abajo en el celular. Con 56 no la tapa el botón rojo
+# "Hosted with Streamlit"; en un servidor propio, sin ese botón, cámbialo a 10.
+SEPARACION_BARRA = 56
+
 CSS_EXTRA = """<style>
 [class*="st-key-tarjeta_"] {
-  background:#fff; border:1px solid #D8E5DA; border-left:6px solid #B5D3BC; border-radius:16px;
+  background:#fff; border:1px solid #DCE9DA; border-left:6px solid #B5D3BC; border-radius:16px;
   padding:12px 14px 4px; box-shadow:0 2px 10px rgba(54,89,74,.06); gap:.25rem;
 }
-[class*="st-key-tarjeta_ok_"] { background:#F1F8F0; border-left-color:#5E8B6C; }
-.t-com { font-size:12px; font-weight:800; color:#5E8B6C; letter-spacing:1px; text-transform:uppercase;
+[class*="st-key-tarjeta_ok_"] { background:#F1F8F0; border-left-color:#1F6B3E; }
+.t-com { font-size:12px; font-weight:600; color:#1F6B3E; letter-spacing:1px; text-transform:uppercase;
   display:flex; justify-content:space-between; align-items:center; gap:8px; }
-.t-com .kc { background:#E5EFE2; color:#36594A; border-radius:999px; padding:2px 9px; font-size:11px;
+.t-com .kc { background:#DDEFD8; color:#1F5B3A; border-radius:999px; padding:2px 9px; font-size:11px;
   letter-spacing:.3px; white-space:nowrap; }
-.t-body { font-size:15px; color:#33433A; line-height:1.4; margin-top:4px; }
-.t-body .m-tit { font-family:'Lora',serif; font-weight:700; color:#36594A; text-transform:uppercase;
+.t-body { font-size:15px; color:#1D3327; line-height:1.4; margin-top:4px; }
+.t-body .m-tit { font-family:'Fredoka', sans-serif; font-weight:600; color:#1F5B3A; text-transform:uppercase;
   font-size:16px; margin:2px 0 4px; }
 .t-body .m-sep { border-top:1px solid #E8EEE5; margin:7px 0; }
 .t-hecho { text-decoration: line-through; opacity:.55; }
-.score { background:linear-gradient(135deg,#FFFFFF 0%,#E5EFE2 100%); border:1px solid #D8E5DA;
+.score { background:linear-gradient(135deg,#FFFFFF 0%,#DDEFD8 100%); border:1px solid #DCE9DA;
   border-radius:20px; padding:16px 18px; margin:6px 0 12px; }
 .score .s-top { display:flex; align-items:baseline; flex-wrap:wrap; gap:4px; }
-.score .s-num { font-family:'Lora',serif; font-size:2.1rem; font-weight:700; color:#36594A; line-height:1; }
-.score .s-de { color:#6b7a70; font-weight:600; }
+.score .s-num { font-family:'Fredoka', sans-serif; font-size:2.1rem; font-weight:600; color:#1F5B3A; line-height:1; }
+.score .s-de { color:#55695D; font-weight:600; }
 .score .barra { height:12px; background:#E2ECE3; border-radius:999px; overflow:hidden; margin:12px 0 8px; }
-.score .barra div { height:100%; background:linear-gradient(90deg,#B5D3BC,#5E8B6C); border-radius:999px; }
-.score .s-msg { font-weight:700; color:#5E8B6C; }
-.meta-card { background:#fff; border:1px solid #D8E5DA; border-radius:16px; padding:10px 14px;
-  margin:4px 0 10px; color:#36594A; font-weight:600; }
-.meta-card b { font-family:'Lora',serif; }
+.score .barra div { height:100%; background:linear-gradient(90deg,#B5D3BC,#1F6B3E); border-radius:999px; }
+.score .s-msg { font-weight:600; color:#1F6B3E; }
+.meta-card { background:#fff; border:1px solid #DCE9DA; border-radius:16px; padding:10px 14px;
+  margin:4px 0 10px; color:#1F5B3A; font-weight:600; }
+.meta-card b { font-family:'Fredoka', sans-serif; }
 .aviso { font-size:.95rem; line-height:1.5; }
-.agua { background:#fff; border:1px solid #D8E5DA; border-radius:18px; padding:12px 16px; margin:4px 0 8px; }
-.agua .a-top { color:#36594A; display:flex; justify-content:space-between; flex-wrap:wrap; gap:6px; }
-.agua .a-msg { color:#5E8B6C; font-weight:700; font-size:.9rem; }
+.agua { background:#fff; border:1px solid #DCE9DA; border-radius:18px; padding:12px 16px; margin:4px 0 8px; }
+.agua .a-top { color:#1F5B3A; display:flex; justify-content:space-between; flex-wrap:wrap; gap:6px; }
+.agua .a-msg { color:#1F6B3E; font-weight:600; font-size:.9rem; }
 .agua .gotas { display:flex; flex-wrap:wrap; gap:4px; margin-top:8px; font-size:22px; }
 .agua .gota { filter:grayscale(1); opacity:.28; }
 .agua .gota.llena { filter:none; opacity:1; }
-.logros { background:#fff; border:1px solid #D8E5DA; border-radius:18px; padding:14px 16px; margin:10px 0; }
-.logros .l-top { color:#36594A; margin-bottom:10px; }
+.logros { background:#fff; border:1px solid #DCE9DA; border-radius:18px; padding:14px 16px; margin:10px 0; }
+.logros .l-top { color:#1F5B3A; margin-bottom:10px; }
 .insignias { display:flex; flex-wrap:wrap; gap:10px; }
-.insignia { background:#E5EFE2; border-radius:14px; padding:8px 12px; text-align:center; min-width:74px; }
+.insignia { background:#DDEFD8; border-radius:14px; padding:8px 12px; text-align:center; min-width:74px; }
 .insignia .i-ico { font-size:26px; }
-.insignia .i-txt { font-size:.78rem; font-weight:700; color:#36594A; }
+.insignia .i-txt { font-size:.78rem; font-weight:600; color:#1F5B3A; }
 .insignia.bloqueada { background:#F1F1EE; filter:grayscale(1); opacity:.45; }
 .instalar { background:linear-gradient(135deg,#FFFFFF 0%,#F8F3E6 100%); border:1px solid #E6DECB;
-  border-radius:20px; padding:16px 18px; margin:4px 0 8px; color:#33433A; }
-.instalar .i-tit { font-family:'Lora',serif; font-size:1.2rem; font-weight:700; color:#36594A; }
-.instalar .i-sub { color:#6b7a70; margin:2px 0 10px; }
+  border-radius:20px; padding:16px 18px; margin:4px 0 8px; color:#1D3327; }
+.instalar .i-tit { font-family:'Fredoka', sans-serif; font-size:1.2rem; font-weight:600; color:#1F5B3A; }
+.instalar .i-sub { color:#55695D; margin:2px 0 10px; }
 .instalar ol { margin:0; padding-left:1.2rem; }
 .instalar li { margin:6px 0; line-height:1.45; }
-.instalar .btn { display:inline-block; background:#E5EFE2; color:#36594A; border-radius:8px;
-  padding:1px 8px; font-weight:700; white-space:nowrap; }
+.instalar .btn { display:inline-block; background:#DDEFD8; color:#1F5B3A; border-radius:8px;
+  padding:1px 8px; font-weight:600; white-space:nowrap; }
 .marca { display:flex; flex-direction:column; align-items:center; gap:12px; color:#2F4A34; margin:4px 0 6px; }
 .marca .m-nombre { font-family:'Cormorant Garamond', Georgia, serif; font-weight:500; font-size:3.4rem;
   line-height:1; letter-spacing:.5px; }
@@ -249,16 +268,16 @@ CSS_EXTRA = """<style>
 .marca-h .m-nombre { font-family:'Cormorant Garamond', Georgia, serif; font-weight:500; font-size:1.55rem; line-height:1; }
 .marca-h .m-sub { font-family:'Montserrat', Arial, sans-serif; font-weight:500; font-size:.62rem;
   letter-spacing:4px; margin-top:5px; }
-.hero-sub { text-align:center; color:#6b7a70; margin:.2rem 0 1.4rem; font-size:1.02rem; }
+.hero-sub { text-align:center; color:#55695D; margin:.2rem 0 1.4rem; font-size:1.02rem; }
 @media (max-width: 640px) { .marca .m-nombre { font-size:2.6rem; } .marca .m-sub { letter-spacing:6px; } }
 .alerta { background:#FFF8EC; border:1px solid #F0DDB8; border-radius:14px; padding:10px 14px; margin:6px 0; }
 /* Selector de paciente fijo arriba al hacer scroll (panel) */
 [class*="st-key-selpac_"] {
-  background: #FFFFFF; border: 1px solid #D8E5DA; border-left: 6px solid #5E8B6C;
+  background: #FFFFFF; border: 1px solid #DCE9DA; border-left: 6px solid #1F6B3E;
   border-radius: 16px; padding: 8px 14px 12px; margin-bottom: 6px;
   box-shadow: 0 6px 18px rgba(54,89,74,.14);
 }
-[class*="st-key-selpac_"] [data-testid="stWidgetLabel"] p { font-weight: 800 !important; color: #36594A !important; }
+[class*="st-key-selpac_"] [data-testid="stWidgetLabel"] p { font-weight:600 !important; color: #1F5B3A !important; }
 /* Quitar el marco de "enfoque" que el navegador dibuja alrededor del área principal */
 [data-testid="stMain"], [data-testid="stAppViewContainer"], [data-testid="stMainBlockContainer"],
 section.main, .main, [role="tabpanel"], [data-baseweb="tab-panel"] {
@@ -271,12 +290,12 @@ section.main, .main, [role="tabpanel"], [data-baseweb="tab-panel"] {
 /* Etiqueta chiquita fija en la esquina con la paciente seleccionada */
 .chip-pac {
   position: fixed; left: 16px; bottom: 16px; z-index: 990;
-  background: #5E8B6C; color: #FFFFFF !important; text-decoration: none !important;
-  border-radius: 999px; padding: 8px 14px; font-weight: 700; font-size: .88rem;
+  background: #1F6B3E; color: #FFFFFF !important; text-decoration: none !important;
+  border-radius: 999px; padding: 8px 14px; font-weight:600; font-size: .88rem;
   box-shadow: 0 6px 16px rgba(54,89,74,.3); max-width: 70vw;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
-.chip-pac:hover { background: #36594A; }
+.chip-pac:hover { background: #1F5B3A; }
 /* Pestañas principales en forma de cápsula (selectores estables por rol) */
 [data-testid="stTabs"] [role="tablist"] {
   display:flex; flex-wrap:wrap; gap:10px !important; background:transparent !important;
@@ -287,10 +306,10 @@ section.main, .main, [role="tabpanel"], [data-baseweb="tab-panel"] {
   background:#FFFFFF !important; border:1.5px solid #CFE0D2 !important; justify-content:center;
   box-shadow:0 2px 8px rgba(54,89,74,.08) !important; transition:all .15s ease;
 }
-[data-testid="stTabs"] [role="tab"] p { font-size:1.05rem !important; font-weight:700 !important; color:#36594A !important; }
-[data-testid="stTabs"] [role="tab"]:hover { background:#E5EFE2 !important; border-color:#9DC2A5 !important; }
+[data-testid="stTabs"] [role="tab"] p { font-size:1.05rem !important; font-weight:600 !important; color:#1F5B3A !important; }
+[data-testid="stTabs"] [role="tab"]:hover { background:#DDEFD8 !important; border-color:#9DC2A5 !important; }
 [data-testid="stTabs"] [role="tab"][aria-selected="true"] {
-  background:#5E8B6C !important; border-color:#5E8B6C !important; box-shadow:0 4px 12px rgba(54,89,74,.25) !important;
+  background:#1F6B3E !important; border-color:#1F6B3E !important; box-shadow:0 4px 12px rgba(54,89,74,.25) !important;
 }
 [data-testid="stTabs"] [role="tab"][aria-selected="true"] p { color:#FFFFFF !important; }
 [data-testid="stTabs"] [data-baseweb="tab-highlight"], [data-testid="stTabs"] [data-baseweb="tab-border"] {
@@ -301,7 +320,128 @@ section.main, .main, [role="tabpanel"], [data-baseweb="tab-panel"] {
   [data-testid="stTabs"] [role="tab"] { padding:11px 6px !important; flex:1 1 0; justify-content:center; min-width:0; }
   [data-testid="stTabs"] [role="tab"] p { font-size:.9rem !important; white-space:nowrap; }
 }
-</style>"""
+/* Menú de secciones de la paciente, en cápsulas (como en Sttoica) */
+.st-key-nav_pac div[role="radiogroup"][role="radiogroup"], .st-key-tarjeta_cual div[role="radiogroup"][role="radiogroup"] {
+  display:grid !important; grid-auto-flow:column !important; grid-auto-columns:minmax(0,1fr) !important;
+  gap:8px !important; width:100% !important; }
+.st-key-nav_pac div[role="radiogroup"][role="radiogroup"] label, .st-key-tarjeta_cual div[role="radiogroup"][role="radiogroup"] label {
+  background:#FFFFFF !important; border:1.5px solid #CFE0D2 !important; border-radius:999px !important;
+  padding:11px 6px !important; margin:0 !important; min-width:0 !important; display:flex !important;
+  justify-content:center !important; align-items:center !important; cursor:pointer !important;
+  box-shadow:0 2px 8px rgba(54,89,74,.08) !important; transition:all .15s ease !important; }
+.st-key-nav_pac div[role="radiogroup"][role="radiogroup"] label:hover, .st-key-tarjeta_cual div[role="radiogroup"][role="radiogroup"] label:hover { background:#DDEFD8 !important; border-color:#9DC2A5 !important; }
+.st-key-nav_pac div[role="radiogroup"][role="radiogroup"] label div:not(:has(p)):not([data-testid="stMarkdownContainer"]), .st-key-nav_pac div[role="radiogroup"][role="radiogroup"] label span:not(:has(p)):not(p span), .st-key-nav_pac div[role="radiogroup"][role="radiogroup"] label svg, .st-key-tarjeta_cual div[role="radiogroup"][role="radiogroup"] label div:not(:has(p)):not([data-testid="stMarkdownContainer"]), .st-key-tarjeta_cual div[role="radiogroup"][role="radiogroup"] label span:not(:has(p)):not(p span), .st-key-tarjeta_cual div[role="radiogroup"][role="radiogroup"] label svg {
+  display:none !important; }
+.st-key-nav_pac div[role="radiogroup"][role="radiogroup"] label div[data-testid="stMarkdownContainer"], .st-key-tarjeta_cual div[role="radiogroup"][role="radiogroup"] label div[data-testid="stMarkdownContainer"] { margin:0 !important; padding:0 !important; width:100% !important; }
+.st-key-nav_pac div[role="radiogroup"][role="radiogroup"] label p, .st-key-tarjeta_cual div[role="radiogroup"][role="radiogroup"] label p {
+  color:#1F5B3A !important; font-weight:600 !important; font-size:.98rem !important; line-height:1.2 !important;
+  margin:0 !important; text-align:center !important; white-space:nowrap !important; }
+.st-key-nav_pac div[role="radiogroup"][role="radiogroup"] label:has(input:checked), .st-key-nav_pac div[role="radiogroup"][role="radiogroup"] label[aria-checked="true"], .st-key-tarjeta_cual div[role="radiogroup"][role="radiogroup"] label:has(input:checked), .st-key-tarjeta_cual div[role="radiogroup"][role="radiogroup"] label[aria-checked="true"] {
+  background:#1F6B3E !important; border-color:#1F6B3E !important; box-shadow:0 4px 12px rgba(54,89,74,.25) !important; }
+.st-key-nav_pac div[role="radiogroup"][role="radiogroup"] label:has(input:checked) p, .st-key-nav_pac div[role="radiogroup"][role="radiogroup"] label[aria-checked="true"] p, .st-key-tarjeta_cual div[role="radiogroup"][role="radiogroup"] label:has(input:checked) p, .st-key-tarjeta_cual div[role="radiogroup"][role="radiogroup"] label[aria-checked="true"] p { color:#FFFFFF !important; }
+.st-key-nav_pac label:has(input:focus-visible), .st-key-tarjeta_cual label:has(input:focus-visible) {
+  outline:3px solid #7FA88A !important; outline-offset:2px; }
+@media (max-width: 640px) {
+  .st-key-nav_pac div[role="radiogroup"][role="radiogroup"], .st-key-tarjeta_cual div[role="radiogroup"][role="radiogroup"] { gap:5px !important; }
+  .st-key-nav_pac div[role="radiogroup"][role="radiogroup"] label, .st-key-tarjeta_cual div[role="radiogroup"][role="radiogroup"] label { padding:10px 2px !important; }
+  .st-key-nav_pac div[role="radiogroup"][role="radiogroup"] label p, .st-key-tarjeta_cual div[role="radiogroup"][role="radiogroup"] label p { font-size:.78rem !important; }
+}
+/* Los íconos van arriba del nombre */
+.st-key-nav_pac p span { font-size:1.35rem !important; width:1em; overflow:hidden; display:inline-block; vertical-align:-.3em; margin-right:5px; }
+@media (max-width: 640px) {
+  /* Barra flotante abajo. Va a 56px de la orilla para que no la tape el botón rojo de Streamlit */
+  .st-key-nav_pac { position:fixed !important; left:10px; right:10px; bottom:56px; z-index:980; width:auto !important;
+    background:#FFFFFF; border:1px solid #DCE9DA; border-radius:26px; padding:5px; box-shadow:0 8px 26px rgba(29,51,39,.2); }
+  .st-key-nav_pac [data-testid="stRadio"], .st-key-nav_pac [data-testid="stElementContainer"] { width:100% !important; }
+  .st-key-nav_pac div[role="radiogroup"][role="radiogroup"] { gap:2px !important; }
+  .st-key-nav_pac div[role="radiogroup"][role="radiogroup"] label { background:transparent !important; border:0 !important;
+    box-shadow:none !important; border-radius:20px !important; padding:6px 0 !important; min-height:52px !important; }
+  .st-key-nav_pac div[role="radiogroup"][role="radiogroup"] label p { color:#55695D !important; font-weight:500 !important; }
+  .st-key-nav_pac p span { display:block !important; margin:0 auto 1px !important; line-height:1.1 !important; }
+  .st-key-nav_pac div[role="radiogroup"][role="radiogroup"] label:has(input:checked),
+  .st-key-nav_pac div[role="radiogroup"][role="radiogroup"] label[aria-checked="true"] { background:#DDEFD8 !important; box-shadow:none !important; }
+  .st-key-nav_pac div[role="radiogroup"][role="radiogroup"] label:has(input:checked) p,
+  .st-key-nav_pac div[role="radiogroup"][role="radiogroup"] label[aria-checked="true"] p { color:#1F5B3A !important; font-weight:600 !important; }
+  .stApp:has(.st-key-nav_pac) .block-container { padding-bottom:9.5rem !important; }
+}
+/* Inicio de la paciente */
+.cabeza { display:flex; justify-content:space-between; align-items:center; gap:10px; }
+.cabeza .c-marca { display:flex; align-items:center; gap:8px; font-size:1.15rem; font-weight:600; color:#1F5B3A; }
+.cabeza .c-racha { background:#FFD65C; color:#1D3327; border-radius:18px; padding:7px 14px; font-size:.95rem; font-weight:500; white-space:nowrap; }
+.titular { font-size:1.95rem; line-height:1.12; font-weight:600; color:#1D3327; margin:2px 0 4px; text-wrap:balance; }
+.plato { display:flex; align-items:center; gap:18px; margin:6px 0; }
+.plato img { width:168px; height:168px; flex:none; }
+.plato .p-lista { display:flex; flex-direction:column; gap:9px; font-size:1rem; min-width:0; }
+.plato .p-item { display:flex; align-items:center; gap:9px; color:#55695D; }
+.plato .p-item.hecha { color:#1D3327; font-weight:500; }
+.plato .p-item i { width:20px; height:20px; flex:none; border-radius:50%; border:2px solid #8CA294; box-sizing:border-box;
+  display:flex; align-items:center; justify-content:center; font-style:normal; font-size:12px; line-height:1; color:#fff; }
+.cuadro-n { font-size:1.45rem; font-weight:600; line-height:1.15; color:#1D3327; }
+.cuadro-t { font-size:.98rem; line-height:1.3; color:#1D3327; }
+.st-key-cuadro_agua, .st-key-cuadro_cita { border-radius:26px; padding:14px 14px 12px; gap:.5rem; height:100%; }
+.st-key-cuadro_agua { background:#D9EEFA; }
+.st-key-cuadro_cita { background:#FFF0B8; }
+.st-key-cuadro_agua .stButton > button { background:#15628F !important; border-color:#15628F !important; color:#fff !important; }
+.st-key-cuadro_agua .st-key-menos_agua button { background:transparent !important; border-color:transparent !important; color:#15506F !important; min-height:0; padding:.1rem; }
+.st-key-cuadro_cita .stButton > button { background:#1D3327 !important; border-color:#1D3327 !important; color:#fff !important; }
+.st-key-cuadro_agua .stButton button *, .st-key-cuadro_cita .stButton button * { color:inherit !important; }
+.st-key-par_inicio [data-testid="stHorizontalBlock"] { flex-wrap:nowrap !important; gap:12px !important; align-items:stretch !important; }
+.st-key-par_inicio [data-testid="stColumn"] { min-width:0 !important; flex:1 1 0 !important; }
+.st-key-par_inicio [data-testid="stColumn"] > div { height:100%; }
+.st-key-par_inicio [data-testid="stColumn"] > div > div { flex:1; }
+.frutas { display:flex; justify-content:center; gap:10px; margin:0 0 6px; }
+.nivel { display:flex; align-items:center; gap:14px; background:#DDEFD8; border-radius:24px; padding:16px 18px; margin:2px 0 10px; color:#1D3327; }
+.nivel i { font-style:normal; font-size:2.3rem; line-height:1; }
+.nivel b { display:block; font-size:1.25rem; font-weight:600; }
+/* Tarjetas de comida, una fruta y un color por tiempo */
+[class*="st-key-tarjeta_"] { border:0 !important; border-radius:26px !important; padding:16px 18px !important; box-shadow:none !important; gap:.7rem !important; }
+.t-cab { display:flex; gap:14px; align-items:center; }
+.t-cab img { width:58px; height:58px; flex:none; }
+.t-cab .t-nom { font-size:1.25rem; font-weight:600; color:#1D3327; line-height:1.2; }
+[class*="st-key-tarjeta_"] .t-body { font-size:1rem; line-height:1.38; color:#1D3327; margin-top:3px; }
+[class*="st-key-tarjeta_ok_"] .t-cab { opacity:.62; }
+[class*="st-key-tarjeta_"][class*="desayuno_"] { background:#FFEFD9 !important; }
+[class*="st-key-tarjeta_"][class*="desayuno_"] .stButton > button { background:#B4531A !important; border-color:#B4531A !important; color:#fff !important; }
+[class*="st-key-tarjeta_"][class*="almuerzo_"] { background:#FFE8D6 !important; }
+[class*="st-key-tarjeta_"][class*="almuerzo_"] .stButton > button { background:#A84E12 !important; border-color:#A84E12 !important; color:#fff !important; }
+[class*="st-key-tarjeta_"][class*="colacion_1_"] { background:#E4F3DE !important; }
+[class*="st-key-tarjeta_"][class*="colacion_1_"] .stButton > button { background:#2F7D43 !important; border-color:#2F7D43 !important; color:#fff !important; }
+[class*="st-key-tarjeta_"][class*="comida_"] { background:#FFE4DB !important; }
+[class*="st-key-tarjeta_"][class*="comida_"] .stButton > button { background:#B93A17 !important; border-color:#B93A17 !important; color:#fff !important; }
+[class*="st-key-tarjeta_"][class*="colacion_2_"] { background:#EFE8FB !important; }
+[class*="st-key-tarjeta_"][class*="colacion_2_"] .stButton > button { background:#6B4BB0 !important; border-color:#6B4BB0 !important; color:#fff !important; }
+[class*="st-key-tarjeta_"][class*="cena_"] { background:#EDF4D3 !important; }
+[class*="st-key-tarjeta_"][class*="cena_"] .stButton > button { background:#4F7317 !important; border-color:#4F7317 !important; color:#fff !important; }
+[class*="st-key-tarjeta_"] .stButton button * { color:inherit !important; }
+[class*="st-key-tarjeta_ok_"][class*="st-key-tarjeta_ok_"] .stButton > button { background:transparent !important; color:#1D3327 !important; border-color:rgba(29,51,39,.3) !important; }
+/* Botones, campos y formularios más amables */
+.stButton > button, .stDownloadButton > button, [data-testid="stFormSubmitButton"] > button, [data-testid="stLinkButton"] a {
+  border-radius:18px !important; min-height:48px; font-size:1rem; }
+[data-testid="stForm"] { background:#F4F9F1; border:0; border-radius:26px; box-shadow:none; }
+[data-baseweb="input"], [data-baseweb="textarea"], [data-baseweb="select"] > div { border-color:#C9DCC6 !important; }
+[data-testid="stButtonGroup"] button { border-radius:16px !important; min-height:44px; }
+[data-testid="stButtonGroup"] button[kind$="Active"], [data-testid="stButtonGroup"] button[aria-checked="true"],
+[data-testid="stButtonGroup"] button[aria-pressed="true"] { background:#DDEFD8 !important; border-color:#1F6B3E !important; }
+.stButton > button:focus-visible { outline:3px solid #7FA88A !important; outline-offset:2px; }
+/* Tarjetas blancas, números y barras */
+.caja { background:#fff; border:1px solid #DCE9DA; border-radius:18px; padding:14px 16px; margin:4px 0 8px; color:#1D3327; }
+.fila-n { display:flex; justify-content:space-between; gap:10px; align-items:baseline; }
+.fila-n b, .minis b { color:#1F5B3A; }
+.suave { color:#55695D; font-size:.88rem; }
+.barrita { background:#E2ECE3; border-radius:999px; height:9px; margin:8px 0 6px; overflow:hidden; }
+.barrita div { background:#1F6B3E; height:100%; border-radius:999px; }
+.minis { display:flex; gap:10px; margin:4px 0 10px; }
+.minis > div { flex:1; min-width:0; background:#D9EEFA; border-radius:22px; padding:12px 8px; text-align:center; }
+.minis > div:nth-child(2) { background:#FFF0B8; } .minis > div:nth-child(3) { background:#FFE4DB; }
+.minis span { display:block; font-size:.82rem; color:#3F5247; }
+.minis b { display:block; font-family:'Fredoka', sans-serif; font-size:1.25rem; margin-top:2px; }
+.medallas { display:grid; grid-template-columns:repeat(auto-fill,minmax(150px,1fr)); gap:10px; }
+.medalla { display:flex; align-items:center; gap:10px; background:#fff; border:1px solid #9DC2A5; border-radius:16px; padding:11px; }
+.medalla i { font-style:normal; font-size:1.5rem; }
+.medalla b { display:block; font-size:.84rem; line-height:1.25; color:#1F5B3A; }
+.medalla.falta { background:transparent; border-color:#DCE9DA; }
+.medalla.falta i { filter:grayscale(1); opacity:.45; }
+</style>""".replace("bottom:56px;", f"bottom:{SEPARACION_BARRA}px;")
 st.html(CSS_EXTRA)
 
 # ---------------------------------------------------------------- Modo oscuro
@@ -439,6 +579,33 @@ header[data-testid="stHeader"] { background:transparent !important; }
   border-left-color:#6FA07E !important; box-shadow:0 6px 18px rgba(0,0,0,.35) !important; }
 [class*="st-key-selpac_"] [data-testid="stWidgetLabel"] p { color:#BFE3CB !important; }
 .chip-pac { background:#6FA07E !important; color:#10251A !important; }
+.st-key-nav_pac div[role="radiogroup"][role="radiogroup"] label, .st-key-tarjeta_cual div[role="radiogroup"][role="radiogroup"] label { background:#26332C !important; border-color:#3D5045 !important; box-shadow:none !important; }
+.st-key-nav_pac div[role="radiogroup"][role="radiogroup"] label:hover, .st-key-tarjeta_cual div[role="radiogroup"][role="radiogroup"] label:hover { background:#2F4037 !important; }
+.st-key-nav_pac div[role="radiogroup"][role="radiogroup"] label p, .st-key-tarjeta_cual div[role="radiogroup"][role="radiogroup"] label p { color:#DCEBE0 !important; }
+.st-key-nav_pac div[role="radiogroup"][role="radiogroup"] label:has(input:checked), .st-key-nav_pac div[role="radiogroup"][role="radiogroup"] label[aria-checked="true"], .st-key-tarjeta_cual div[role="radiogroup"][role="radiogroup"] label:has(input:checked), .st-key-tarjeta_cual div[role="radiogroup"][role="radiogroup"] label[aria-checked="true"] { background:#6FA07E !important; border-color:#6FA07E !important; }
+.st-key-nav_pac div[role="radiogroup"][role="radiogroup"] label:has(input:checked) p, .st-key-nav_pac div[role="radiogroup"][role="radiogroup"] label[aria-checked="true"] p, .st-key-tarjeta_cual div[role="radiogroup"][role="radiogroup"] label:has(input:checked) p, .st-key-tarjeta_cual div[role="radiogroup"][role="radiogroup"] label[aria-checked="true"] p { color:#10251A !important; }
+.cabeza .c-marca, .titular, .cuadro-n, .cuadro-t, .nivel, .t-cab .t-nom, [class*="st-key-tarjeta_"] .t-body, .plato .p-item.hecha { color:#E4ECE6 !important; }
+.plato .p-item { color:#9FB3A6; }
+.st-key-cuadro_agua { background:#1D3644 !important; } .st-key-cuadro_cita { background:#3A3420 !important; }
+.st-key-cuadro_agua .st-key-menos_agua button { color:#CFE6F2 !important; }
+.st-key-cuadro_cita .stButton > button { background:#FFD65C !important; border-color:#FFD65C !important; color:#1D3327 !important; }
+.nivel { background:#2C4434 !important; }
+[class*="st-key-tarjeta_"][class*="st-key-tarjeta_"] { background:#26332C !important; }
+[class*="st-key-tarjeta_ok_"][class*="st-key-tarjeta_ok_"] .stButton > button { color:#E4ECE6 !important; border-color:#4A6153 !important; }
+.stButton button[kind="primary"] p, [data-testid="stFormSubmitButton"] button p { color:#10251A !important; }
+[class*="st-key-tarjeta_"] .stButton button[kind="primary"] p { color:#FFFFFF !important; }
+@media (max-width: 640px) {
+  .st-key-nav_pac { background:#222D27 !important; border-color:#3D5045 !important; }
+  .st-key-nav_pac div[role="radiogroup"][role="radiogroup"] label p { color:#C9D9CE !important; }
+  .st-key-nav_pac div[role="radiogroup"][role="radiogroup"] label:has(input:checked) p { color:#10251A !important; }
+  .st-key-nav_pac div[role="radiogroup"][role="radiogroup"] label:has(input:checked) { background:#6FA07E !important; }
+}
+.caja, .minis > div, .medalla { background:#222D27 !important; border-color:#3D5045 !important; color:#E4ECE6 !important; }
+.medalla.falta { background:transparent !important; }
+.fila-n b, .minis b, .medalla b { color:#CFE3D5 !important; }
+.suave, .minis span { color:#9FB3A6 !important; }
+.barrita { background:#35463C !important; }
+.barrita div { background:#6FA07E !important; }
 </style>"""
 
 
@@ -454,7 +621,7 @@ def _sincronizar_tema():
 
 
 def interruptor_tema(clave: str):
-    st.toggle("🌙", key="oscuro", on_change=_sincronizar_tema, help="Modo oscuro")
+    st.toggle("🌙 Modo oscuro" if clave == "paciente" else "🌙", key="oscuro", on_change=_sincronizar_tema, help="Modo oscuro")
 
 
 if "oscuro" not in st.session_state:
@@ -847,10 +1014,11 @@ def grafica_metrica(med: pd.DataFrame, nombre: str, columna: str, meta=None):
             alt.Tooltip(f"{columna}:Q", title=nombre, format=".1f"),
         ],
     )
-    linea = base.mark_line(color=VERDE, strokeWidth=3)
-    puntos = base.mark_circle(size=95, color=VERDE, stroke="#1B2420" if oscuro else "#fff",
+    color = "#6FB583" if oscuro else VERDE
+    linea = base.mark_line(color=color, strokeWidth=3)
+    puntos = base.mark_circle(size=95, color=color, stroke="#1B2420" if oscuro else "#fff",
                               strokeWidth=2, opacity=1)
-    valores = base.mark_text(dy=-14, fontSize=11, fontWeight="bold", font="Nunito",
+    valores = base.mark_text(dy=-14, fontSize=11, fontWeight="bold", font="Fredoka",
                              color="#CFE6D5" if oscuro else "#36594A").encode(
         text=alt.Text(f"{columna}:Q", format=".1f"))
     capas = linea + puntos + valores
@@ -864,7 +1032,7 @@ def grafica_metrica(med: pd.DataFrame, nombre: str, columna: str, meta=None):
         capas.properties(height=210, background="transparent")
         .configure_view(strokeWidth=0)
         .configure_axis(
-            labelColor="#9FB3A6" if oscuro else "#6b7a70", labelFont="Nunito", labelFontSize=12,
+            labelColor="#9FB3A6" if oscuro else "#6b7a70", labelFont="Fredoka", labelFontSize=12,
             gridColor="#2E3A33" if oscuro else "#E8EFE8", domain=False, ticks=False,
         )
     )
@@ -886,14 +1054,14 @@ def graficas_apiladas(med: pd.DataFrame, meta=None):
             dif = fin - ini
             signo = "−" if dif < 0 else "+"
             txt = (f"{ini:.1f}{uni} → {fin:.1f}{uni} "
-                   f'<span style="color:{VERDE};font-weight:800">({signo}{abs(dif):.1f}{uni})</span>')
+                   f'<span style="color:{"#8FC29F" if es_oscuro() else VERDE};font-weight:600">({signo}{abs(dif):.1f}{uni})</span>')
         else:
             txt = f"{fin:.1f}{uni}"
         st.html(f'<div style="font-size:15.5px;margin:18px 0 0 2px">'
                 f'<b>{html.escape(titulo_metrica(nombre))}:</b> {txt}</div>')
         st.altair_chart(
             grafica_metrica(med, nombre, col, meta if col == "peso_kg" else None),
-            use_container_width=True,
+            width="stretch",
         )
 
 
@@ -982,7 +1150,7 @@ def mostrar_pdf(archivo: dict, clave: str):
     datos = descargar_pdf(archivo["id"], archivo["modifiedTime"])
     try:
         for img in pdf_a_imagenes(datos):
-            st.image(img, use_container_width=True)
+            st.image(img, width="stretch")
     except ImportError:
         st.caption("Descarga el PDF para verlo.")
     nombre = archivo["name"] if archivo["name"].lower().endswith(".pdf") else archivo["name"] + ".pdf"
@@ -991,7 +1159,7 @@ def mostrar_pdf(archivo: dict, clave: str):
         datos,
         file_name=nombre,
         mime="application/pdf",
-        use_container_width=True,
+        width="stretch",
         key=clave,
     )
 
@@ -1000,20 +1168,20 @@ def mostrar_pdf(archivo: dict, clave: str):
 CSS_MENU = """<style>
 .menu-wrap{overflow-x:auto;border:1px solid #DCE6D8;border-radius:16px;box-shadow:0 2px 12px rgba(54,89,74,.06)}
 table.menu{border-collapse:collapse;width:100%;min-width:950px;table-layout:fixed;background:#fff;color:#33433A;
-  font-family:'Nunito',sans-serif;font-size:13px;line-height:1.35}
+  font-family:'Fredoka', sans-serif;font-size:13px;line-height:1.35}
 table.menu th{background:#6F9A7C;color:#fff;font-weight:400;padding:9px 6px;letter-spacing:.5px}
 table.menu td{border:1px solid #DCE6D8;padding:8px 9px;vertical-align:middle}
-table.menu td.comida{background:#E5EFE2;color:#5E8B6C;font-weight:700;text-align:center;
+table.menu td.comida{background:#E5EFE2;color:#5E8B6C;font-weight:600;text-align:center;
   text-transform:uppercase;width:92px}
 table.menu td.junta{text-align:center}
 table.menu tr.indic td{background:#F6F0E1}
-.m-tit{font-family:'Lora',serif;font-weight:700;color:#36594A;text-transform:uppercase;text-align:center;margin-bottom:6px}
+.m-tit{font-family:'Fredoka', sans-serif;font-weight:600;color:#36594A;text-transform:uppercase;text-align:center;margin-bottom:6px}
 .m-sep{border-top:1px solid #E8EEE5;margin:7px 0}
-.dia-head{background:#6F9A7C;color:#fff;border-radius:14px;padding:10px 16px;
-  font-family:'Lora',serif;font-weight:600;letter-spacing:1px;text-transform:uppercase}
-.card-menu{background:#fff;color:#33433A;border-left:6px solid #9DC2A5;border-radius:14px;box-shadow:0 2px 10px rgba(54,89,74,.06);
-  padding:12px 14px;margin:10px 0;font-family:'Nunito',sans-serif;font-size:15px}
-.card-menu .c-com{font-size:12px;font-weight:700;color:#5E8B6C;letter-spacing:1px;
+.dia-head{background:#1F6B3E;color:#fff;border-radius:18px;padding:10px 16px;
+  font-family:'Fredoka', sans-serif;font-weight:600;font-size:1.15rem}
+.card-menu{background:#F4F9F1;color:#1D3327;border-radius:22px;
+  padding:12px 14px;margin:10px 0;font-family:'Fredoka', sans-serif;font-size:15px}
+.card-menu .c-com{font-size:12px;font-weight:600;color:#5E8B6C;letter-spacing:1px;
   text-transform:uppercase;margin-bottom:4px;opacity:.8}
 .card-menu .m-tit{text-align:left;font-size:16px;margin-bottom:4px}
 .card-menu.indic{background:#F6F0E1}
@@ -1128,9 +1296,9 @@ def extras_html(m: pd.DataFrame) -> str:
 CSS_CUADRICULA = """<style>
 .block-container { max-width: 1500px !important; }
 .g-head { background:#6F9A7C; color:#fff; border-radius:10px; text-align:center; padding:8px 4px;
-  font-weight:800; font-size:.78rem; letter-spacing:.6px; }
+  font-weight:600; font-size:.78rem; letter-spacing:.6px; }
 .g-comida { background:#E5EFE2; color:#36594A; border-radius:10px; text-align:center; padding:10px 4px;
-  font-weight:800; font-size:.8rem; letter-spacing:.5px; margin-bottom:6px; }
+  font-weight:600; font-size:.8rem; letter-spacing:.5px; margin-bottom:6px; }
 textarea { font-size:13.5px !important; line-height:1.4 !important; }
 [data-testid="stTextArea"] textarea,
 [data-testid="stTextArea"] [data-baseweb="textarea"],
@@ -1451,51 +1619,78 @@ def lista_super(m: pd.DataFrame) -> list[dict]:
 
 # ---------------------------------------------------------------- Tarjetas de comida
 def tarjeta_comida(m: pd.DataFrame, dia: str, comida: str, hecho: bool, clave: str,
-                   marcar=None, kcal=None):
+                   marcar=None, titulo: str = ""):
     items = items_de(m, dia, comida)
     with st.container(key=f"tarjeta_{'ok_' if hecho else ''}{clave}"):
-        kc = f'<span class="kc">{kcal} kcal</span>' if kcal else ""
-        cuerpo = celda_html(items)
         st.html(
-            f'<div class="t-com"><span>{"✅ " if hecho else ""}{comida}</span>{kc}</div>'
-            f'<div class="t-body">{cuerpo}</div>'
+            f'<div class="t-cab">{fruta(comida)}<div><div class="t-nom">{titulo or comida}</div>'
+            f'<div class="t-body">{celda_html(items)}</div></div></div>'
         )
         if marcar is not None:
-            st.checkbox("Ya lo comí", value=hecho, key=f"chk_{clave}", on_change=marcar)
+            st.button("Listo ✓ (tocar para deshacer)" if hecho else "Ya lo comí", key=f"chk_{clave}", on_click=marcar,
+                      type="secondary" if hecho else "primary", width="stretch")
 
 
-def score_html(kcal_hechas, kcal_total, n_hechas, n_total, kcal_dia=None) -> str:
-    if kcal_total:
-        pct = min(kcal_hechas / kcal_total, 1)
-        top = (f'<span class="s-num">{kcal_hechas:,}</span>'
-               f'<span class="s-de">de {kcal_total:,} kcal</span>')
-    else:
-        pct = n_hechas / n_total if n_total else 0
-        top = f'<span class="s-num">{n_hechas}</span><span class="s-de">de {n_total} comidas</span>'
-    if n_hechas == 0:
-        msg = "¡Empecemos el día! Marca cada comida al terminarla 💪"
-    elif n_hechas < n_total:
-        msg = f"¡Vas muy bien! {n_hechas} de {n_total} comidas 🌱"
-    else:
-        msg = "🎉 ¡Completaste tu menú de hoy!"
-    return (
-        f'<div class="score"><div class="s-top">🔥 {top}</div>'
-        f'<div class="barra"><div style="width:{pct * 100:.0f}%"></div></div>'
-        f'<div class="s-msg">{msg}</div>'
-        + (f'<div class="s-msg" style="opacity:.8">Tu plan: <b>{kcal_dia:,} kcal</b> diarias</div>'
-           if kcal_dia else "")
-        + '</div>'
-    )
+COLOR_COMIDA = {"Desayuno": "#F0852F", "Almuerzo": "#E0651F", "Colación 1": "#3B9155",
+                "Comida": "#E8452F", "Colación 2": "#7E5CC4", "Cena": "#7FA32B"}
+_HOJA = '<path d="M31 15c1-7 6-11 13-11 0 7-5 12-13 11Z" fill="#2F7D43"/>'
+FRUTAS = {
+    "Desayuno": '<circle cx="31" cy="36" r="23" fill="#F28A2E"/><circle cx="31" cy="36" r="18" fill="#FFD08A"/>'
+                '<path d="M31 18v36M13 36h36M18 23l26 26M44 23L18 49" stroke="#F28A2E" stroke-width="3"/>',
+    "Almuerzo": '<path d="M31 60C22 48 16 32 19 22c3-8 21-8 24 0 3 10-3 26-12 38Z" fill="#F0702F"/>'
+                '<path d="M22 32h8M33 41h7M24 47h6" stroke="#C9501B" stroke-width="2.4" stroke-linecap="round"/>'
+                '<path d="M31 18C27 12 22 9 18 9M31 18V4M31 18c4-6 9-9 13-9" stroke="#2F7D43" stroke-width="5" stroke-linecap="round" fill="none"/>',
+    "Colación 1": '<path d="M31 20c-5-4-21-4-21 14 0 14 10 24 16 24 3 0 3-2 5-2s2 2 5 2c6 0 16-10 16-24 0-18-16-18-21-14Z" fill="#5DB046"/>'
+                  '<path d="M31 20c0-6-1-9-3-12" stroke="#7A4A2B" stroke-width="3.4" stroke-linecap="round" fill="none"/>' + _HOJA,
+    "Comida": '<circle cx="31" cy="36" r="23" fill="#E8452F"/><path d="M31 15c-6-6-13-5-16-1 6 0 10 3 12 6-4 0-8 3-8 7 '
+              '5-3 9-4 12-7 3 3 7 4 12 7 0-4-4-7-8-7 2-3 6-6 12-6-3-4-10-5-16 1Z" fill="#2F7D43"/>',
+    "Colación 2": '<g fill="#7E5CC4"><circle cx="18" cy="26" r="9"/><circle cx="44" cy="26" r="9"/><circle cx="24" cy="39" r="9"/>'
+                  '<circle cx="38" cy="39" r="9"/></g><g fill="#9A7BDB"><circle cx="31" cy="26" r="9"/><circle cx="31" cy="51" r="9"/></g>' + _HOJA,
+    "Cena": '<path d="M31 4c14 0 23 19 23 34 0 14-10 21-23 21S8 52 8 38C8 23 17 4 31 4Z" fill="#3B7A45"/>'
+            '<path d="M31 11c10 0 16 15 16 27 0 10-7 15-16 15s-16-5-16-15c0-12 6-27 16-27Z" fill="#D8E88E"/><circle cx="31" cy="38" r="9" fill="#8A5230"/>',
+}
+
+
+def imagen_svg(dibujo: str, caja: int, tam: int, texto: str = "") -> str:
+    """Streamlit limpia los <svg> sueltos; como imagen sí se ven."""
+    import base64
+
+    svg = f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {caja} {caja}">{dibujo}</svg>'
+    datos = base64.b64encode(svg.encode()).decode()
+    return f'<img src="data:image/svg+xml;base64,{datos}" width="{tam}" height="{tam}" alt="{html.escape(texto)}">'
+
+
+def fruta(comida: str, tam: int = 58) -> str:
+    return imagen_svg(FRUTAS.get(comida, FRUTAS["Comida"]), 62, tam)
+
+
+def plato_html(comidas: list, hechas: set, kcal_dia=None) -> str:
+    """El plato que se va llenando: un gajo por cada comida del día."""
+    n, r = len(comidas), 66
+    vuelta = 2 * math.pi * r
+    hueco = 6 if n > 1 else 0
+    oscuro = es_oscuro()
+    dibujo = (f'<circle cx="84" cy="84" r="82" fill="{"#2C3D33" if oscuro else "#E9F3E4"}"/>'
+              f'<circle cx="84" cy="84" r="{r}" fill="none" stroke="{"#1B2420" if oscuro else "#FFFFFF"}" stroke-width="20"/>')
+    for i, comida in enumerate(comidas):
+        if comida in hechas:
+            dibujo += (f'<circle cx="84" cy="84" r="{r}" fill="none" stroke="{COLOR_COMIDA[comida]}" stroke-width="20" '
+                       f'stroke-dasharray="{vuelta / n - hueco:.1f} {vuelta:.1f}" transform="rotate({-90 + 360 / n * i:.1f} 84 84)"/>')
+    sigue = next((x for x in comidas if x not in hechas), "Cena")
+    dibujo += f'<g transform="translate(50 49) scale(1.1)">{FRUTAS[sigue]}</g>'
+    lista = "".join(
+        f'<div class="p-item{" hecha" if x in hechas else ""}">'
+        + (f'<i style="background:{COLOR_COMIDA[x]};border-color:{COLOR_COMIDA[x]}">✓</i>' if x in hechas else "<i></i>")
+        + f"{x}</div>" for x in comidas)
+    kcal = f'<div class="suave">Tu plan: {kcal_dia:,} kcal</div>' if kcal_dia else ""
+    hechas_n = len([x for x in comidas if x in hechas])
+    return (f'<div class="plato">{imagen_svg(dibujo, 168, 168, f"Plato con {hechas_n} de {n} comidas completas")}'
+            f'<div class="p-lista">{lista}{kcal}</div></div>')
 
 
 # ================================================================ Agua, racha e IMC
-INSIGNIAS = [
-    (3, "🌱", "3 días"),
-    (7, "🥉", "1 semana"),
-    (15, "🥈", "15 días"),
-    (30, "🥇", "1 mes"),
-    (60, "🏆", "2 meses"),
-]
+# Logros por racha que salen en la tarjeta "Mi progreso": (días, texto)
+LOGROS_TARJETA = [(3, "3 días"), (7, "1 semana"), (15, "15 días"), (30, "1 mes"), (60, "2 meses")]
 
 
 def edad_de(fecha_nac):
@@ -1532,17 +1727,6 @@ def guardar_vasos(pid: str, fecha: str, vasos: int):
         agregar_filas("Agua", [{"id_paciente": pid, "fecha": fecha, "vasos": vasos}])
 
 
-def agua_html(vasos: int, meta: int) -> str:
-    gotas = "".join(
-        f'<span class="gota{" llena" if i < vasos else ""}">💧</span>' for i in range(max(meta, vasos))
-    )
-    msg = "🎉 ¡Meta de agua cumplida!" if vasos >= meta else f"Te faltan {meta - vasos} vasos"
-    return (
-        f'<div class="agua"><div class="a-top"><b>Agua</b> · {vasos} de {meta} vasos'
-        f'<span class="a-msg">{msg}</span></div><div class="gotas">{gotas}</div></div>'
-    )
-
-
 def dias_cumplidos(pid: str) -> set:
     """Días (AAAA-MM-DD) en que la paciente marcó al menos el 80% de sus comidas."""
     registro = leer("Registro")
@@ -1568,34 +1752,51 @@ def dias_cumplidos(pid: str) -> set:
     return ok
 
 
-def rachas(ok: set, hoy) -> tuple[int, int]:
-    """(racha actual, mejor racha). La actual cuenta hasta hoy o hasta ayer."""
-    d = hoy if str(hoy) in ok else hoy - timedelta(days=1)
-    actual = 0
-    while str(d) in ok:
-        actual += 1
-        d -= timedelta(days=1)
-    mejor, corrida, previo = 0, 0, None
-    for f in sorted(pd.Timestamp(x).date() for x in ok):
-        corrida = corrida + 1 if previo and (f - previo).days == 1 else 1
-        mejor = max(mejor, corrida)
-        previo = f
-    return actual, mejor
+def constancia(pid: str) -> dict:
+    """Todo lo que se necesita para la racha, el nivel, el reto y las tarjetas."""
+    hoy = ahora_mx().date()
+    dias = {pd.Timestamp(f).date() for f in dias_cumplidos(pid) if f}
+    dias = {d for d in dias if d <= hoy}
+    sin_menu = set()
+    if dias:
+        por_fecha, _ = menus_de(pid)
+        fechas_menu = sorted(por_fecha)
+        libres = {}  # {menú: días de la semana sin comidas}
+        d = min(dias)
+        while d <= hoy:
+            t = pd.Timestamp(d)
+            mf = max((x for x in fechas_menu if x <= t), default=fechas_menu[0])
+            if mf not in libres:
+                m = menu_limpio(por_fecha[mf])
+                libres[mf] = {n for n, nombre in enumerate(DIAS) if not comidas_del_dia(m, nombre)}
+            if d.weekday() in libres[mf]:
+                sin_menu.add(d)
+            d += timedelta(days=1)
+    return {"dias": sorted(dias), "total": len(dias), "mes": rec.del_mes(dias, hoy),
+            **rec.calcular_racha(dias, sin_menu, hoy)}
 
 
-def logros_html(mejor: int, actual: int) -> str:
-    fichas = ""
-    for dias, icono, texto in INSIGNIAS:
-        ganada = mejor >= dias
-        fichas += (
-            f'<div class="insignia{"" if ganada else " bloqueada"}">'
-            f'<div class="i-ico">{icono}</div><div class="i-txt">{texto}</div></div>'
-        )
-    return (
-        f'<div class="logros"><div class="l-top">🔥 Racha actual: <b>{actual} día'
-        f'{"s" if actual != 1 else ""}</b> · Mejor racha: <b>{mejor}</b></div>'
-        f'<div class="insignias">{fichas}</div></div>'
-    )
+def dias_con_agua(pid: str, meta: int) -> int:
+    agua = leer("Agua")
+    if agua.empty:
+        return 0
+    a = agua[agua["id_paciente"] == pid].copy()
+    a["vasos"] = pd.to_numeric(a["vasos"], errors="coerce").fillna(0)
+    return int(a.loc[a["vasos"] >= meta, "fecha"].apply(fecha_iso).nunique())
+
+
+def barra_html(avance: int, meta: int) -> str:
+    pct = min(100, round(avance / meta * 100)) if meta else 0
+    return f'<div class="barrita"><div style="width:{pct}%"></div></div>'
+
+
+def minis_html(datos) -> str:
+    return '<div class="minis">' + "".join(
+        f"<div><span>{etiqueta}</span><b>{valor}</b></div>" for etiqueta, valor in datos) + "</div>"
+
+
+def plural(n: int, uno: str, varios: str) -> str:
+    return f"{n} {uno if n == 1 else varios}"
 
 
 def imc(peso, estatura):
@@ -1796,45 +1997,19 @@ def _fuente(nombre: str, tam: int, variante: str | None = None):
         return ImageFont.load_default(tam)
 
 
-def boton_compartir(png: bytes, nombre_archivo: str):
-    """Botón que abre el menú de Compartir del celular (Instagram, WhatsApp, Guardar imagen…)."""
-    import base64
-    import json
-
+def mostrar_tarjeta(png: bytes, nombre_archivo: str):
+    """Vista previa con los botones de Compartir y Descargar."""
     import streamlit.components.v1 as components
 
-    datos = base64.b64encode(png).decode()
-    components.html(
-        f"""
-<button id="compartir" style="width:100%;padding:13px 16px;border:none;border-radius:999px;
-  background:#5E8B6C;color:#fff;font:600 16px -apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;
-  cursor:pointer">📤 Compartir</button>
-<div id="aviso" style="font:13px -apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;color:#6b7a70;
-  margin-top:6px;text-align:center"></div>
-<script>
-const datos = "{datos}";
-const nombre = {json.dumps(nombre_archivo)};
-const aviso = document.getElementById("aviso");
-document.getElementById("compartir").addEventListener("click", async () => {{
-  try {{
-    const bin = atob(datos);
-    const bytes = new Uint8Array(bin.length);
-    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-    const archivo = new File([bytes], nombre, {{ type: "image/png" }});
-    if (navigator.canShare && navigator.canShare({{ files: [archivo] }})) {{
-      await navigator.share({{ files: [archivo], title: "Mi progreso" }});
-    }} else {{
-      aviso.textContent = "Tu navegador no permite compartir directo. Usa Descargar o mantén presionada la imagen.";
-    }}
-  }} catch (e) {{
-    if (e.name !== "AbortError") {{
-      aviso.textContent = "No se pudo abrir Compartir aquí. Mantén presionada la imagen para guardarla.";
-    }}
-  }}
-}});
-</script>""",
-        height=95,
-    )
+    _, centro, _ = st.columns([1, 2, 1])
+    centro.image(png, width="stretch")
+    if tarjetas:
+        components.html(
+            tarjetas.boton_compartir_html(png, nombre_archivo, "image/png", es_oscuro()),
+            height=tarjetas.ALTO_COMPARTIR,
+        )
+    st.download_button("📥 Descargar imagen", png, file_name=nombre_archivo, mime="image/png",
+                       width="stretch", key="descargar_tarjeta")
 
 
 def datos_tarjeta(pid: str, p: dict) -> dict:
@@ -1843,16 +2018,6 @@ def datos_tarjeta(pid: str, p: dict) -> dict:
     d = {"nombre": str(p.get("nombre", "")).split()[0].title() if p.get("nombre") else ""}
 
     med = mediciones_de(pid)
-    if not med.empty:
-        pesos = med[["fecha", "peso_kg"]].dropna()
-        if len(pesos) >= 2:
-            ini, fin = float(pesos["peso_kg"].iloc[0]), float(pesos["peso_kg"].iloc[-1])
-            d["peso_kg"] = fin - ini
-            d["peso_pct"] = (fin - ini) / ini * 100 if ini else None
-        cint = med[["fecha", "cintura_cm"]].dropna()
-        if len(cint) >= 2:
-            d["cintura_cm"] = float(cint["cintura_cm"].iloc[-1]) - float(cint["cintura_cm"].iloc[0])
-
     inicio = pd.to_datetime(fecha_iso(p.get("fecha_alta", "")), errors="coerce")
     if pd.isna(inicio) and not med.empty:
         inicio = med["fecha"].min()
@@ -1860,8 +2025,7 @@ def datos_tarjeta(pid: str, p: dict) -> dict:
         d["inicio"] = inicio
         d["dias_plan"] = max((pd.Timestamp(hoy) - inicio).days, 0)
 
-    ok = dias_cumplidos(pid)
-    d["racha_actual"], d["racha_mejor"] = rachas(ok, hoy)
+    d["racha_mejor"] = constancia(pid)["mejor"]
 
     registro = leer("Registro")
     d["comidas"] = int((registro["id_paciente"] == pid).sum()) if not registro.empty else 0
@@ -1874,7 +2038,8 @@ def datos_tarjeta(pid: str, p: dict) -> dict:
 
 
 @st.cache_data(show_spinner=False, max_entries=60)
-def tarjeta_png(d: dict, paleta: str, ver_pct: bool, ver_kg: bool, ver_cintura: bool) -> bytes:
+def tarjeta_png(d: dict, paleta: str, resultados: tuple) -> bytes:
+    """resultados: lo que la paciente eligió mostrar, [(valor, etiqueta)]. El primero va en grande."""
     from io import BytesIO
 
     from PIL import Image, ImageDraw
@@ -1938,11 +2103,10 @@ def tarjeta_png(d: dict, paleta: str, ver_pct: bool, ver_kg: bool, ver_cintura: 
     dib.text((x0, 505), sub, font=sans(38), fill=suave)
 
     # --- Número principal
-    peso_kg, peso_pct = d.get("peso_kg"), d.get("peso_pct")
-    if ver_kg and peso_kg is not None and abs(peso_kg) >= 0.1:
-        grande, l1, l2 = f"{'−' if peso_kg < 0 else '+'}{abs(peso_kg):.1f} kg", "de cambio en mi peso", "desde que empecé mi plan"
-    elif ver_pct and peso_pct is not None and abs(peso_pct) >= 0.1:
-        grande, l1, l2 = f"{'−' if peso_pct < 0 else '+'}{abs(peso_pct):.1f}%", "de cambio en mi peso", "desde que empecé mi plan"
+    if resultados:
+        grande, etiqueta = resultados[0]
+        l1 = "de cambio en mi peso" if etiqueta in ("peso", "de mi peso") else f"de cambio en mi {etiqueta}"
+        l2 = "desde que empecé mi plan"
     elif d.get("racha_mejor", 0) >= 2:
         n = d["racha_mejor"]
         grande, l1, l2 = f"{n} días", "mi mejor racha", "cumpliendo mi menú"
@@ -1958,15 +2122,13 @@ def tarjeta_png(d: dict, paleta: str, ver_pct: bool, ver_kg: bool, ver_cintura: 
     dib.text((x0, 905), l2, font=sans(40), fill=suave)
 
     # --- Mis números (estilo ranking)
-    filas = []
+    filas = [("Cambio de peso" if e == "de mi peso" else e.capitalize(), v) for v, e in resultados[1:]]
     if d.get("racha_mejor"):
         filas.append(("Racha más larga", f"{d['racha_mejor']} días"))
     if d.get("comidas"):
         filas.append(("Comidas cumplidas", f"{d['comidas']}"))
     if d.get("vasos"):
         filas.append(("Vasos de agua", f"{d['vasos']}"))
-    if ver_cintura and d.get("cintura_cm") is not None and abs(d["cintura_cm"]) >= 0.5:
-        filas.append(("Circ. abdominal", f"{'−' if d['cintura_cm'] < 0 else '+'}{abs(d['cintura_cm']):.0f} cm"))
     if d.get("consultas"):
         filas.append(("Consultas", f"{d['consultas']}"))
     if d.get("dias_plan"):
@@ -1992,7 +2154,7 @@ def tarjeta_png(d: dict, paleta: str, ver_pct: bool, ver_kg: bool, ver_cintura: 
         dib.text((x0, 1240), "de algo muy bueno.", font=fq, fill=texto)
 
     # --- Logros
-    ganadas = [(dias, txt) for dias, _, txt in INSIGNIAS if d.get("racha_mejor", 0) >= dias]
+    ganadas = [(dias, txt) for dias, txt in LOGROS_TARJETA if d.get("racha_mejor", 0) >= dias]
     y = max(y + 20, 1590)
     r = 66
     if ganadas and y + 130 + r <= 1810:
@@ -2071,13 +2233,13 @@ def aviso_instalar(p: dict):
         f"<ol>{pasos}</ol></div>"
     )
     c1, c2 = st.columns(2)
-    if c1.button("✅ Ya la agregué", key="ya_instalada", use_container_width=True):
+    if c1.button("✅ Ya la agregué", key="ya_instalada", width="stretch"):
         idx = idx_paciente(p["id_paciente"])
         if idx is not None:
             actualizar_celda("Pacientes", idx, "app_instalada", ahora_mx().strftime("%Y-%m-%d"))
         st.session_state.paciente["app_instalada"] = "SI"
         st.rerun()
-    if c2.button("Ahora no", key="ocultar_instalar_btn", use_container_width=True):
+    if c2.button("Ahora no", key="ocultar_instalar_btn", width="stretch"):
         st.session_state.ocultar_instalar = True
         st.rerun()
 
@@ -2109,12 +2271,38 @@ así como revocar tu consentimiento, comunicándote a: {contacto}.
 
 
 # ================================================================ Login y pantallas previas
+MAX_INTENTOS = 5
+BLOQUEO_SEG = 60
+
+
+@st.cache_resource
+def _intentos() -> dict:
+    """{cuenta: [fallos, bloqueada hasta]}. Se comparte: recargar la página no lo reinicia."""
+    return {}
+
+
+def segundos_bloqueo(cuenta: str) -> int:
+    return max(0, math.ceil(_intentos().get(cuenta, [0, 0])[1] - time.time()))
+
+
+def anotar_intento(cuenta: str, bien: bool):
+    if bien:
+        _intentos().pop(cuenta, None)
+        return
+    fallos = _intentos().get(cuenta, [0, 0])[0] + 1
+    if fallos >= MAX_INTENTOS:
+        _intentos()[cuenta] = [0, time.time() + BLOQUEO_SEG]
+    else:
+        _intentos()[cuenta] = [fallos, 0]
+
+
 def pantalla_login():
     _, c_tema = st.columns([5, 1])
     with c_tema:
         interruptor_tema("login")
     st.html(
-        logo_vertical() + '<div class="hero-sub">Tu menú, tu progreso y tus citas en un solo lugar.</div>'
+        logo_vertical() + f'<div class="frutas">{"".join(fruta(x, 40) for x in FRUTAS)}</div>'
+        '<div class="hero-sub">Tu menú, tu progreso y tus citas en un solo lugar.</div>'
     )
     tab_pac, tab_nut = st.tabs(["🙋‍♀️ Soy paciente", "🩺 Soy la nutrióloga"])
 
@@ -2122,15 +2310,22 @@ def pantalla_login():
         with st.form("login"):
             pid = st.text_input("Código de paciente", placeholder="P001").strip().upper()
             pwd = st.text_input("Contraseña", type="password")
-            entrar = st.form_submit_button("Entrar", type="primary", use_container_width=True)
-        if entrar:
+            entrar = st.form_submit_button("Entrar", type="primary", width="stretch")
+        if entrar and not pid:
+            st.error("Escribe tu código de paciente.")
+        elif entrar and segundos_bloqueo(pid):
+            st.error(f"Demasiados intentos. Espera {segundos_bloqueo(pid)} segundos.")
+        elif entrar:
             pacientes = leer("Pacientes")
             fila = pacientes[pacientes["id_paciente"] == pid]
-            if (
+            bien = (
                 not fila.empty
                 and str(fila.iloc[0]["activo"]).strip().upper() == "SI"
                 and verificar(pwd, str(fila.iloc[0]["contrasena"]))
-            ):
+            )
+            if not fila.empty:
+                anotar_intento(pid, bien)
+            if bien:
                 st.session_state.paciente = fila.iloc[0].to_dict()
                 st.rerun()
             else:
@@ -2139,9 +2334,13 @@ def pantalla_login():
     with tab_nut:
         with st.form("login_admin"):
             pwd = st.text_input("Contraseña de administradora", type="password")
-            entrar = st.form_submit_button("Entrar al panel", type="primary", use_container_width=True)
-        if entrar:
-            if hmac.compare_digest(pwd, str(st.secrets["admin_password"])):
+            entrar = st.form_submit_button("Entrar al panel", type="primary", width="stretch")
+        if entrar and segundos_bloqueo("*panel*"):
+            st.error(f"Demasiados intentos. Espera {segundos_bloqueo('*panel*')} segundos.")
+        elif entrar:
+            bien = hmac.compare_digest(pwd.encode(), str(st.secrets["admin_password"]).encode())
+            anotar_intento("*panel*", bien)
+            if bien:
                 st.session_state.admin = True
                 st.rerun()
             else:
@@ -2166,7 +2365,7 @@ def pantalla_aviso():
         "Leí el aviso de privacidad y doy mi consentimiento expreso para el tratamiento de mis "
         "datos personales, incluidos mis datos de salud."
     )
-    if st.button("Continuar", type="primary", disabled=not acepto, use_container_width=True):
+    if st.button("Continuar", type="primary", disabled=not acepto, width="stretch"):
         idx = idx_paciente(p["id_paciente"])
         momento = ahora_mx().strftime("%Y-%m-%d %H:%M")
         actualizar_celda("Pacientes", idx, "acepto_aviso", momento)
@@ -2180,7 +2379,7 @@ def formulario_contrasena(p: dict, pedir_actual: bool, clave: str) -> bool:
         actual = st.text_input("Contraseña actual", type="password") if pedir_actual else ""
         nueva = st.text_input("Nueva contraseña", type="password")
         confirma = st.text_input("Repite la nueva contraseña", type="password")
-        enviar = st.form_submit_button("Guardar contraseña", type="primary", use_container_width=True)
+        enviar = st.form_submit_button("Guardar contraseña", type="primary", width="stretch")
     if not enviar:
         return False
     idx = idx_paciente(p["id_paciente"])
@@ -2214,338 +2413,491 @@ def pantalla_primera_contrasena():
 
 
 # ================================================================ Vista paciente
-def vista_paciente():
-    p = st.session_state.paciente
-    pid = p["id_paciente"]
-    meta = numero(p.get("meta_peso", ""))
+def comidas_hechas(pid: str, fecha: str) -> set:
+    registro = leer("Registro")
+    if registro.empty:
+        return set()
+    r = registro[registro["id_paciente"] == pid]
+    return set(r.loc[r["fecha"].apply(fecha_iso) == fecha, "comida"])
 
-    ahora = ahora_mx()
-    hoy_iso = str(ahora.date())
-    citas_todas = citas_limpias(leer("Citas"))
-    proxima = citas_todas[
-        (citas_todas["id_paciente"] == pid)
-        & (citas_todas["estado"] == "agendada")
-        & (citas_todas["inicio"] > ahora)
+
+def al_marcar(pid: str, fecha: str, comida: str):
+    """La acción del botón "Ya lo comí": marca la comida, o la desmarca si ya estaba."""
+    def marcar():
+        if comida in comidas_hechas(pid, fecha):
+            borrar_donde("Registro", id_paciente=pid, fecha=fecha, comida=comida)
+        else:
+            agregar_filas("Registro", [{"id_paciente": pid, "fecha": fecha, "comida": comida, "kcal": ""}])
+    return marcar
+
+
+def cuadro_agua(pid: str, fecha: str, meta: int):
+    vasos = vasos_de(pid, fecha)
+    with st.container(key="cuadro_agua"):
+        st.html(f'<div class="cuadro-n">{vasos} de {meta}</div>'
+                f'<div class="cuadro-t">{"¡meta de agua cumplida!" if vasos >= meta else "vasos de agua"}</div>')
+        if st.button("Agregar uno", key="mas_agua", width="stretch"):
+            guardar_vasos(pid, fecha, vasos + 1)
+            st.rerun()
+        if vasos and st.button("Quitar uno", key="menos_agua", width="stretch"):
+            guardar_vasos(pid, fecha, vasos - 1)
+            st.rerun()
+
+
+def cuadro_cita(proxima: pd.DataFrame):
+    with st.container(key="cuadro_cita"):
+        if proxima.empty:
+            st.html('<div class="cuadro-n">Tu cita</div><div class="cuadro-t">aún no agendas</div>')
+        else:
+            c = proxima.iloc[0]
+            st.html(f'<div class="cuadro-n">{DIAS[c["inicio"].weekday()][:3]} {c["inicio"].day} {MESES[c["inicio"].month - 1]}</div>'
+                    f'<div class="cuadro-t">tu cita, {c["hora"]}</div>')
+        st.button("Agendar" if proxima.empty else "Ver cita", key="ir_citas", width="stretch", on_click=ir_a, args=("Citas",))
+
+
+def ir_a(seccion: str, tarjeta: str = ""):
+    st.session_state["nav_pac"] = seccion
+    if tarjeta:
+        st.session_state["tarjeta_cual"] = tarjeta
+
+
+def proximas_de(pid: str, citas: pd.DataFrame, ahora: datetime) -> pd.DataFrame:
+    return citas[
+        (citas["id_paciente"] == pid) & (citas["estado"] == "agendada") & (citas["inicio"] > ahora)
     ].sort_values("inicio")
 
-    chips = []
-    if str(p.get("objetivo", "")).strip():
-        chips.append(f"🎯 {html.escape(str(p['objetivo']))}")
-    if not proxima.empty:
-        c = proxima.iloc[0]
-        chips.append(f"📅 Próxima cita: {fecha_bonita(c['inicio'])} · {c['hora']}")
-    else:
-        chips.append("📅 Sin cita agendada")
-    racha_actual, racha_mejor = rachas(dias_cumplidos(pid), ahora.date())
-    if racha_actual:
-        chips.append(f"🔥 Racha: {racha_actual} día{'s' if racha_actual != 1 else ''}")
-    c_logo, c_tema = st.columns([3, 1], vertical_alignment="center")
-    with c_logo:
-        st.html(logo_horizontal())
-    with c_tema:
-        interruptor_tema("paciente")
-    nombre_corto = html.escape(str(p["nombre"]).split()[0].title())
-    saludo = "Buenos días" if ahora.hour < 12 else "Buenas tardes" if ahora.hour < 19 else "Buenas noches"
-    st.html(
-        f'<div class="saludo"><div class="s-hola">¡Hola, {nombre_corto}! 🌿</div>'
-        f'<div class="s-sub">{saludo}. Aquí tienes todo lo de tu plan.</div>'
-        f'<div class="chips">{"".join(f"<span class=chip>{ch}</span>" for ch in chips)}</div></div>'
-    )
-    aviso_instalar(p)
 
-    tab_menu, tab_progreso, tab_citas = st.tabs(["🍽️ Mi menú", "📈 Mi progreso", "📅 Mis citas"])
+SECCIONES = ["Inicio", "Menú", "Progreso", "Logros", "Citas"]
+ICONOS = {"Inicio": "home", "Menú": "restaurant", "Progreso": "bar_chart", "Logros": "star", "Citas": "calendar_month"}
 
-    # ---------------------------------------------------------- Mi menú
-    with tab_menu:
-        por_fecha, vigente = menus_de(pid)
-        archivo = pdf_de(pid, str(p["nombre"]))
 
-        if not por_fecha and not archivo:
-            vacio("🍽️", "Tu nutrióloga aún no te ha asignado un menú.")
-        else:
-            elegido = vigente
-            if len(por_fecha) > 1:
-                fechas = sorted(por_fecha, reverse=True)
-                elegido = st.selectbox(
-                    "Menú",
-                    fechas,
-                    index=fechas.index(vigente),
-                    format_func=lambda f: (
-                        f"{'Vigente' if f == vigente else 'Anterior' if f < vigente else 'Próximo'}"
-                        f" · desde el {f:%d/%m/%Y}"
-                    ),
-                )
-            m = menu_limpio(por_fecha[elegido]) if por_fecha else pd.DataFrame()
+def vista_paciente():
+    p = st.session_state.paciente
+    # La lista del súper conserva lo palomeado aunque cambie de sección
+    for k in [k for k in st.session_state if str(k).startswith("super_")]:
+        st.session_state[k] = st.session_state[k]
 
-            vistas = []
-            if not m.empty:
-                vistas += ["Por día", "Semana", "🛒 Súper"]
-            if archivo:
-                vistas.append("PDF")
-            vista = st.segmented_control(
-                "Ver menú", vistas, default=vistas[0], label_visibility="collapsed"
-            ) if vistas else None
-            vista = vista or (vistas[0] if vistas else None)
-
-            if vista is None:
-                vacio("🍽️", "Tu nutrióloga aún no te ha asignado un menú.")
-            elif vista == "PDF":
-                mostrar_pdf(archivo, "pdf_paciente")
-
-            elif vista == "Por día":
-                dia = st.selectbox("Día", DIAS, index=ahora.weekday())
-                es_hoy = dia == DIAS[ahora.weekday()] and elegido == vigente
-                comidas = comidas_del_dia(m, dia)
-                kcal_dia = kcal_dia_de(m)
-
-                hechas = set()
-                if es_hoy:
-                    registro = leer("Registro")
-                    if not registro.empty:
-                        registro["fecha"] = registro["fecha"].apply(fecha_iso)
-                        hechas = set(
-                            registro.loc[
-                                (registro["id_paciente"] == pid) & (registro["fecha"] == hoy_iso),
-                                "comida",
-                            ]
-                        )
-                    st.html(score_html(
-                        0, 0, len(hechas & set(comidas)), len(comidas), kcal_dia
-                    ))
-                    meta_ag = meta_agua_menu(m) or meta_agua_de(p)
-                    vasos = vasos_de(pid, hoy_iso)
-                    st.html(agua_html(vasos, meta_ag))
-                    a1, a2, _ = st.columns([2, 1, 3])
-                    if a1.button("💧 + Un vaso", key="mas_agua", use_container_width=True):
-                        guardar_vasos(pid, hoy_iso, vasos + 1)
-                        st.rerun()
-                    if a2.button("➖", key="menos_agua", use_container_width=True, disabled=vasos == 0):
-                        guardar_vasos(pid, hoy_iso, vasos - 1)
-                        st.rerun()
-
-                st.html(f'{CSS_MENU}<div class="dia-head">{"Hoy · " if es_hoy else ""}{dia}</div>')
-                for comida in comidas:
-                    clave = f"{slug(comida)}_{slug(dia)}"
-                    marcar = None
-                    if es_hoy:
-                        def marcar(comida=comida, clave=clave):
-                            if st.session_state[f"chk_{clave}"]:
-                                agregar_filas("Registro", [{
-                                    "id_paciente": pid, "fecha": hoy_iso,
-                                    "comida": comida, "kcal": "",
-                                }])
-                            else:
-                                borrar_donde("Registro", id_paciente=pid, fecha=hoy_iso, comida=comida)
-                    tarjeta_comida(m, dia, comida, comida in hechas, clave, marcar)
-
-                extras = extras_html(m)
-                if extras:
-                    st.html(CSS_MENU + extras)
-                if kcal_dia and not es_hoy:
-                    st.caption(f"Tu plan: **{kcal_dia:,} kcal** diarias")
-
-            elif vista == "Semana":
-                st.html(menu_semana_html(m))
-
-            else:  # Súper
-                items = lista_super(m)
-                if not items:
-                    vacio("🛒", "No pude armar la lista con este menú.")
-                else:
-                    st.caption("Lista sugerida a partir de tu menú. Revisa las cantidades.")
-                    with st.container(border=True):
-                        for i, it in enumerate(items):
-                            dias = "todos los días" if it["dias"] == 7 else (
-                                f"{it['dias']} día" + ("s" if it["dias"] > 1 else ""))
-                            ejemplo = f" · {', '.join(it['ejemplos'])}" if it["ejemplos"] else ""
-                            st.checkbox(
-                                f"**{it['nombre']}**  \n:gray[{dias}{ejemplo}]",
-                                key=f"super_{slug(it['nombre'])}_{i}",
-                            )
-
-            if vista in ("Por día", "Semana") and not m.empty:
-                d1, d2 = st.columns(2)
-                try:
-                    d1.download_button(
-                        "📥 Descargar en Excel",
-                        menu_excel(m, str(p["nombre"]), elegido),
-                        file_name=f"Menu {p['nombre']} {elegido:%d-%m-%Y}.xlsx",
-                        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                        use_container_width=True,
-                        key="excel_menu",
-                    )
-                except ImportError:
-                    pass
-                try:
-                    d2.download_button(
-                        "📄 Descargar en PDF",
-                        menu_pdf(m, p, elegido, ultimo_peso(pid)),
-                        file_name=f"Menu {p['nombre']} {elegido:%d-%m-%Y}.pdf",
-                        mime="application/pdf",
-                        use_container_width=True,
-                        key="pdf_menu",
-                    )
-                except ImportError:
-                    pass
-
-    # ---------------------------------------------------------- Mi progreso
-    with tab_progreso:
-        med = mediciones_de(pid)
-        if med.empty:
-            vacio("📈", "Aún no tienes mediciones. Aparecerán aquí después de tu primera consulta.")
-        else:
-            primera, ultima = med.iloc[0], med.iloc[-1]
-            st.caption(
-                f"Desde {primera['fecha']:%d/%m/%Y} · Última medición {ultima['fecha']:%d/%m/%Y}"
-            )
-            tarjetas = [
-                ("Peso (kg)", "peso_kg", "off"),
-                ("Grasa (%)", "grasa_pct", "inverse"),
-                ("Circ. abdominal (cm)", "cintura_cm", "inverse"),
-            ]
-            for col, (nombre, c, color) in zip(st.columns(3), tarjetas):
-                if pd.isna(ultima[c]) or pd.isna(primera[c]):
-                    col.metric(nombre, "—")
-                else:
-                    col.metric(
-                        nombre,
-                        f"{ultima[c]:.1f}",
-                        f"{ultima[c] - primera[c]:+.1f}",
-                        delta_color=color,
-                    )
-
-            datos = []
-            if not pd.isna(ultima["peso_kg"]) and not pd.isna(primera["peso_kg"]) and primera["peso_kg"]:
-                cambio = (ultima["peso_kg"] - primera["peso_kg"]) / primera["peso_kg"] * 100
-                datos.append(f"⚖️ Cambio de peso: <b>{cambio:+.1f}%</b> desde el inicio")
-            valor_imc = imc(ultima["peso_kg"], numero(p.get("estatura_m", "")))
-            if valor_imc:
-                datos.append(f"📐 IMC actual: <b>{valor_imc:.1f}</b>")
-            if meta is not None and not pd.isna(ultima["peso_kg"]):
-                falta = ultima["peso_kg"] - meta
-                if abs(falta) < 0.1:
-                    txt = "🎉 ¡Llegaste a tu meta!"
-                else:
-                    txt = f"te faltan <b>{abs(falta):.1f} kg</b>"
-                datos.append(f"🎯 Meta: <b>{meta:g} kg</b> · {txt}")
-            if datos:
-                st.html('<div class="meta-card">' + "<br>".join(datos) + "</div>")
-
-            graficas_apiladas(med, meta)
-
-            notas = med[med["notas"].astype(str).str.strip() != ""]
-            if not notas.empty:
-                with st.expander("Notas de tus consultas", expanded=False):
-                    for _, fila in notas.iloc[::-1].iterrows():
-                        st.markdown(f"**{fila['fecha']:%d/%m/%Y}** — {fila['notas']}")
-
-        st.subheader("🏅 Mis logros")
-        st.html(logros_html(racha_mejor, racha_actual))
-        st.caption("Un día cuenta para tu racha cuando marcas al menos el 80% de tus comidas.")
-
-        st.subheader("📤 Comparte tu progreso")
-        with st.container(border=True):
-            paleta = st.segmented_control(
-                "Color de tu tarjeta", list(PALETAS_TARJETA), default="Bosque", key="paleta_tarjeta"
-            ) or "Bosque"
-            st.caption("Tú decides qué se ve. Tus datos de peso no aparecen a menos que los actives.")
-            o1, o2, o3 = st.columns(3)
-            ver_pct = o1.checkbox("% de peso", value=False, key="t_pct")
-            ver_kg = o2.checkbox("Kilos", value=False, key="t_kg")
-            ver_cin = o3.checkbox("Circ. abdominal", value=False, key="t_cin")
-            try:
-                png = tarjeta_png(datos_tarjeta(pid, p), paleta, ver_pct, ver_kg, ver_cin)
-                nombre_archivo = f"Mi progreso {str(p.get('nombre', '')).split()[0].title()}.png"
-                v1, v2 = st.columns([1, 1], vertical_alignment="center")
-                v1.image(png, use_container_width=True)
-                with v2:
-                    boton_compartir(png, nombre_archivo)
-                    st.download_button(
-                        "📥 Descargar",
-                        png,
-                        file_name=nombre_archivo,
-                        mime="image/png",
-                        use_container_width=True,
-                        key="descargar_tarjeta",
-                    )
-                    st.caption(
-                        "¿No se abre el menú de compartir? Mantén presionada la imagen "
-                        "y elige **Guardar en Fotos** o **Compartir**."
-                    )
-            except Exception:
-                st.caption("No pude generar la tarjeta en este momento.")
-
-    # ---------------------------------------------------------- Citas
-    with tab_citas:
-        citas = citas_limpias(leer("Citas"))
-        mias = citas[
-            (citas["id_paciente"] == pid)
-            & (citas["estado"] == "agendada")
-            & (citas["inicio"] > ahora)
-        ].sort_values("inicio")
-
-        st.subheader("Mis próximas citas")
-        if mias.empty:
-            vacio("📅", "No tienes citas agendadas. Elige un horario aquí abajo.")
-        for idx, cita in mias.iterrows():
-            with st.container(border=True):
-                c1, c2 = st.columns([3, 1])
-                c1.markdown(f"**{fecha_bonita(cita['inicio'])}** · {cita['hora']} hrs")
-                if c2.button("Cancelar", key=f"cancelar_{cita['id_cita']}"):
-                    st.session_state.confirmar = cita["id_cita"]
-
-                if st.session_state.get("confirmar") == cita["id_cita"]:
-                    st.warning("¿Seguro que quieres cancelar esta cita?")
-                    s1, s2 = st.columns(2)
-                    if s1.button("Sí, cancelar", key=f"si_{cita['id_cita']}", type="primary"):
-                        actualizar_celda("Citas", idx, "estado", "cancelada")
-                        st.session_state.pop("confirmar", None)
-                        st.toast("Cita cancelada")
-                        st.rerun()
-                    if s2.button("No", key=f"no_{cita['id_cita']}"):
-                        st.session_state.pop("confirmar", None)
-                        st.rerun()
-
-        st.subheader("Agendar una cita")
-        if not mias.empty:
-            st.info("Ya tienes una cita próxima. Si necesitas otro horario, cancélala primero.")
-        else:
-            opciones = horarios_libres(citas, ahora)
-            if not opciones:
-                st.caption("No hay horarios disponibles por ahora.")
-            else:
-                dia = st.selectbox("Día", list(opciones), format_func=fecha_bonita)
-                hora = st.radio("Horario", opciones[dia], horizontal=True)
-                nota = st.text_input("Motivo o comentario (opcional)")
-
-                if st.button("Agendar cita", type="primary", use_container_width=True):
-                    # Volver a leer en vivo por si alguien tomó el horario hace un momento
-                    actuales = citas_limpias(_vivo("Citas"))
-                    inicio = datetime.strptime(f"{dia} {hora}", "%Y-%m-%d %H:%M")
-                    tomado = (
-                        (actuales["estado"] == "agendada") & (actuales["inicio"] == inicio)
-                    ).any()
-                    if tomado:
-                        st.error("Ese horario se acaba de ocupar. Elige otro.")
-                        invalidar("Citas")
-                    else:
-                        agregar_filas("Citas", [{
-                            "id_cita": siguiente_id(actuales["id_cita"], "C"),
-                            "id_paciente": pid,
-                            "fecha": str(dia),
-                            "hora": hora,
-                            "estado": "agendada",
-                            "notas": nota,
-                        }])
-                        st.toast("¡Cita agendada! ✅")
-                        st.rerun()
+    racha = constancia(p["id_paciente"])["racha"]
+    st.html(f'<div class="cabeza"><div class="c-marca">{hoja_svg(30, 3)}{MARCA_NOMBRE}</div>'
+            + (f'<div class="c-racha">{plural(racha, "día seguido", "días seguidos")}</div>' if racha else "") + "</div>")
+    seccion = st.radio("Sección", SECCIONES, horizontal=True, width="stretch",
+                       label_visibility="collapsed", key="nav_pac",
+                       format_func=lambda x: f":material/{ICONOS[x]}: {x}")
+    {"Inicio": pac_inicio, "Menú": pac_menu, "Progreso": pac_progreso,
+     "Logros": pac_logros, "Citas": pac_citas}[seccion](p, p["id_paciente"], ahora_mx())
 
     st.write("")
     with st.expander("⚙️ Mi cuenta"):
+        interruptor_tema("paciente")
         st.markdown("**Cambiar contraseña**")
         if formulario_contrasena(p, pedir_actual=True, clave="cambiar_pwd_cuenta"):
             st.success("Contraseña actualizada ✅")
     boton_salir("salir_paciente")
+
+
+def pac_inicio(p: dict, pid: str, ahora: datetime):
+    hoy_iso = str(ahora.date())
+    nombre = html.escape((str(p["nombre"]).split() or [""])[0].title())
+    por_fecha, vigente = menus_de(pid)
+    m = menu_limpio(por_fecha[vigente]) if por_fecha else pd.DataFrame()
+    dia = DIAS[ahora.weekday()]
+    comidas = comidas_del_dia(m, dia) if por_fecha else []
+    hechas = comidas_hechas(pid, hoy_iso) & set(comidas)
+
+    if not comidas:
+        titular = f"Hola, {nombre}"
+    elif not hechas:
+        titular = f"{nombre}, empecemos el día"
+    elif len(hechas) < len(comidas):
+        titular = f"{nombre}, ya llevas {len(hechas)} de tus {len(comidas)} comidas"
+    else:
+        titular = f"{nombre}, ¡completaste tu menú de hoy!"
+    objetivo = str(p.get("objetivo", "")).strip()
+    st.html(f'<div class="titular">{titular}</div>'
+            + (f'<div class="suave">Tu objetivo: {html.escape(objetivo)}</div>' if objetivo else ""))
+    aviso_instalar(p)
+
+    if comidas:
+        st.html(plato_html(comidas, hechas, kcal_dia_de(m)))
+        sigue = next((x for x in comidas if x not in hechas), None)
+        if sigue:
+            articulo = "el" if sigue in ("Desayuno", "Almuerzo") else "la"
+            tarjeta_comida(m, dia, sigue, False, f"{slug(sigue)}_{slug(dia)}", al_marcar(pid, hoy_iso, sigue),
+                           f"Ahora toca {articulo} {sigue[0].lower()}{sigue[1:]}")
+    elif por_fecha:
+        st.caption("Tu plan no tiene comidas para hoy.")
+    elif pdf_de(pid, str(p["nombre"])):
+        st.button("Ver mi menú", key="ir_menu", type="primary", width="stretch", on_click=ir_a, args=("Menú",))
+    else:
+        vacio("🍽️", "Tu nutrióloga aún no te ha asignado un menú.")
+
+    proxima = proximas_de(pid, citas_limpias(leer("Citas")), ahora)
+    with st.container(key="par_inicio"):
+        izq, der = st.columns(2)
+        with izq:
+            cuadro_agua(pid, hoy_iso, meta_agua_menu(m) or meta_agua_de(p))
+        with der:
+            cuadro_cita(proxima)
+    if tarjetas:
+        st.button(":material/photo_camera: Crear mi tarjeta para Instagram", key="ir_tarjetas", type="primary",
+                  width="stretch", on_click=ir_a, args=("Logros",))
+
+
+def pac_menu(p: dict, pid: str, ahora: datetime):
+    hoy_iso = str(ahora.date())
+    por_fecha, vigente = menus_de(pid)
+    archivo = pdf_de(pid, str(p["nombre"]))
+
+    if not por_fecha and not archivo:
+        vacio("🍽️", "Tu nutrióloga aún no te ha asignado un menú.")
+    else:
+        elegido = vigente
+        if len(por_fecha) > 1:
+            fechas = sorted(por_fecha, reverse=True)
+            elegido = st.selectbox(
+                "Menú",
+                fechas,
+                index=fechas.index(vigente),
+                format_func=lambda f: (
+                    f"{'Vigente' if f == vigente else 'Anterior' if f < vigente else 'Próximo'}"
+                    f" · desde el {f:%d/%m/%Y}"
+                ),
+            )
+        m = menu_limpio(por_fecha[elegido]) if por_fecha else pd.DataFrame()
+
+        vistas = []
+        if not m.empty:
+            vistas += ["Por día", "Semana", "🛒 Súper"]
+        if archivo:
+            vistas.append("PDF")
+        vista = st.segmented_control(
+            "Ver menú", vistas, default=vistas[0], label_visibility="collapsed", key="vista_menu"
+        ) if vistas else None
+        vista = vista or (vistas[0] if vistas else None)
+
+        if vista is None:
+            vacio("🍽️", "Tu nutrióloga aún no te ha asignado un menú.")
+        elif vista == "PDF":
+            mostrar_pdf(archivo, "pdf_paciente")
+
+        elif vista == "Por día":
+            dia = st.selectbox("Día", DIAS, index=ahora.weekday())
+            es_hoy = dia == DIAS[ahora.weekday()] and elegido == vigente
+            comidas = comidas_del_dia(m, dia)
+            kcal_dia = kcal_dia_de(m)
+
+            hechas = comidas_hechas(pid, hoy_iso) if es_hoy else set()
+            if es_hoy:
+                st.caption(f"Llevas {len(hechas & set(comidas))} de {len(comidas)} comidas"
+                           + (f" · Tu plan: {kcal_dia:,} kcal" if kcal_dia else ""))
+
+            st.html(f'{CSS_MENU}<div class="dia-head">{"Hoy · " if es_hoy else ""}{dia}</div>')
+            for comida in comidas:
+                clave = f"{slug(comida)}_{slug(dia)}"
+                marcar = al_marcar(pid, hoy_iso, comida) if es_hoy else None
+                tarjeta_comida(m, dia, comida, comida in hechas, clave, marcar)
+
+            extras = extras_html(m)
+            if extras:
+                st.html(CSS_MENU + extras)
+            if kcal_dia and not es_hoy:
+                st.caption(f"Tu plan: **{kcal_dia:,} kcal** diarias")
+
+        elif vista == "Semana":
+            st.html(menu_semana_html(m))
+
+        else:  # Súper
+            items = lista_super(m)
+            if not items:
+                vacio("🛒", "No pude armar la lista con este menú.")
+            else:
+                st.caption("Lista sugerida a partir de tu menú. Revisa las cantidades.")
+                with st.container(border=True):
+                    for i, it in enumerate(items):
+                        dias = "todos los días" if it["dias"] == 7 else (
+                            f"{it['dias']} día" + ("s" if it["dias"] > 1 else ""))
+                        ejemplo = f" · {', '.join(it['ejemplos'])}" if it["ejemplos"] else ""
+                        st.checkbox(
+                            f"**{it['nombre']}**  \n:gray[{dias}{ejemplo}]",
+                            key=f"super_{slug(it['nombre'])}_{i}",
+                        )
+
+        if vista in ("Por día", "Semana") and not m.empty:
+            d1, d2 = st.columns(2)
+            try:
+                d1.download_button(
+                    "📥 Descargar en Excel",
+                    menu_excel(m, str(p["nombre"]), elegido),
+                    file_name=f"Menu {p['nombre']} {elegido:%d-%m-%Y}.xlsx",
+                    mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    width="stretch",
+                    key="excel_menu",
+                )
+            except ImportError:
+                pass
+            try:
+                d2.download_button(
+                    "📄 Descargar en PDF",
+                    menu_pdf(m, p, elegido, ultimo_peso(pid)),
+                    file_name=f"Menu {p['nombre']} {elegido:%d-%m-%Y}.pdf",
+                    mime="application/pdf",
+                    width="stretch",
+                    key="pdf_menu",
+                )
+            except ImportError:
+                pass
+
+
+def pac_progreso(p: dict, pid: str, ahora: datetime):
+    meta = numero(p.get("meta_peso", ""))
+    med = mediciones_de(pid)
+    if med.empty:
+        vacio("📈", "Aún no tienes mediciones. Aparecerán aquí después de tu primera consulta.")
+    else:
+        primera, ultima = med.iloc[0], med.iloc[-1]
+        st.caption(
+            f"Desde {primera['fecha']:%d/%m/%Y} · Última medición {ultima['fecha']:%d/%m/%Y}"
+        )
+        tarjetas = [
+            ("Peso (kg)", "peso_kg", "off"),
+            ("Grasa (%)", "grasa_pct", "inverse"),
+            ("Circ. abdominal (cm)", "cintura_cm", "inverse"),
+        ]
+        for col, (nombre, c, color) in zip(st.columns(3), tarjetas):
+            if pd.isna(ultima[c]) or pd.isna(primera[c]):
+                col.metric(nombre, "—")
+            else:
+                col.metric(
+                    nombre,
+                    f"{ultima[c]:.1f}",
+                    f"{ultima[c] - primera[c]:+.1f}",
+                    delta_color=color,
+                )
+
+        datos = []
+        if not pd.isna(ultima["peso_kg"]) and not pd.isna(primera["peso_kg"]) and primera["peso_kg"]:
+            cambio = (ultima["peso_kg"] - primera["peso_kg"]) / primera["peso_kg"] * 100
+            datos.append(f"⚖️ Cambio de peso: <b>{cambio:+.1f}%</b> desde el inicio")
+        valor_imc = imc(ultima["peso_kg"], numero(p.get("estatura_m", "")))
+        if valor_imc:
+            datos.append(f"📐 IMC actual: <b>{valor_imc:.1f}</b>")
+        if meta is not None and not pd.isna(ultima["peso_kg"]):
+            falta = ultima["peso_kg"] - meta
+            if abs(falta) < 0.1:
+                txt = "🎉 ¡Llegaste a tu meta!"
+            else:
+                txt = f"te faltan <b>{abs(falta):.1f} kg</b>"
+            datos.append(f"🎯 Meta: <b>{meta:g} kg</b> · {txt}")
+        if datos:
+            st.html('<div class="meta-card">' + "<br>".join(datos) + "</div>")
+
+        graficas_apiladas(med, meta)
+
+        notas = med[med["notas"].astype(str).str.strip() != ""]
+        if not notas.empty:
+            with st.expander("Notas de tus consultas", expanded=False):
+                for _, fila in notas.iloc[::-1].iterrows():
+                    st.markdown(f"**{fila['fecha']:%d/%m/%Y}** — {fila['notas']}")
+
+
+def version_tarjetas() -> str:
+    return f"{tarjetas.VERSION}-{MARCA_NOMBRE}"
+
+
+@st.cache_data(show_spinner=False, max_entries=60)
+def capas_foto(total, este_mes, racha, fecha, nombre, resultados, version):
+    """Se guardan en memoria para que la sección abra rápido. No incluyen ninguna foto."""
+    return tarjetas.estilos_foto(total, este_mes, racha, fecha, nombre, resultados)
+
+
+def resultados_de(pid: str) -> dict:
+    """{opción: (valor, etiqueta)} con lo que ha cambiado desde su primera medición. Solo lo que tiene 2 o más registros."""
+    med = mediciones_de(pid)
+    salida = {}
+    if med.empty:
+        return salida
+
+    def agregar(opcion, etiqueta, cambio, unidad):
+        if abs(cambio) >= 0.05:
+            salida[opcion] = (f"{'−' if cambio < 0 else '+'}{abs(cambio):.1f}{unidad}", etiqueta)
+
+    for columna, opcion, etiqueta, unidad in (
+        ("peso_kg", "Kilos", "peso", " kg"), ("cintura_cm", "Abdomen", "abdomen", " cm"),
+        ("cadera_cm", "Cadera", "cadera", " cm"), ("grasa_pct", "Grasa", "grasa", "%"),
+        ("musculo_pct", "Músculo", "músculo", "%"),
+    ):
+        serie = med[columna].dropna()
+        if len(serie) < 2:
+            continue
+        ini, fin = float(serie.iloc[0]), float(serie.iloc[-1])
+        agregar(opcion, etiqueta, fin - ini, unidad)
+        if columna == "peso_kg" and ini:
+            agregar("% de peso", "de mi peso", (fin - ini) / ini * 100, "%")
+    return salida
+
+
+MAX_RESULTADOS = 3
+
+
+def elegir_resultados(pid: str) -> tuple:
+    """La paciente decide qué resultados salen en su tarjeta. De inicio, ninguno."""
+    disponibles = resultados_de(pid)
+    if not disponibles:
+        st.caption("Cuando tengas dos mediciones, aquí podrás agregar a tu tarjeta cuánto has cambiado.")
+        return ()
+    elegidos = st.pills(
+        "¿Quieres agregar tus resultados?", list(disponibles), selection_mode="multi", key="t_resultados",
+        format_func=lambda x: f"{x} {disponibles[x][0]}",
+    ) or []
+    if len(elegidos) > MAX_RESULTADOS:
+        st.caption(f"Caben {MAX_RESULTADOS}: quita alguno para cambiar los que salen.")
+    else:
+        st.caption(f"Elige hasta {MAX_RESULTADOS}. Si no eliges ninguno, tu tarjeta no muestra peso ni medidas.")
+    return tuple(disponibles[x] for x in elegidos[:MAX_RESULTADOS] if x in disponibles)
+
+
+def tarjeta_progreso(p: dict, pid: str, resultados: tuple):
+    paleta = st.segmented_control(
+        "Color de tu tarjeta", list(PALETAS_TARJETA), default="Bosque", key="paleta_tarjeta"
+    ) or "Bosque"
+    try:
+        mostrar_tarjeta(tarjeta_png(datos_tarjeta(pid, p), paleta, resultados), "mi_progreso.png")
+    except Exception:
+        st.caption("No pude generar la tarjeta en este momento.")
+
+
+def compartir(p: dict, pid: str, c: dict):
+    opciones = (["Con mi foto", "Mi mes"] if tarjetas and c["total"] else []) + ["Mi progreso"]
+    cual = opciones[0]
+    if len(opciones) > 1:
+        cual = st.radio("Tarjeta", opciones, horizontal=True, width="stretch",
+                        label_visibility="collapsed", key="tarjeta_cual")
+    resultados = elegir_resultados(pid)
+    if cual == "Mi progreso":
+        tarjeta_progreso(p, pid, resultados)
+        return
+    nombre = (str(p.get("nombre", "")).split() or ["Paciente"])[0].title()
+    if cual == "Mi mes":
+        meses = sorted({(f.year, f.month) for f in c["dias"]}, reverse=True)
+        anio, mes = st.selectbox("Mes", meses, key="tarjeta_mes",
+                                 format_func=lambda x: f"{MESES_LARGOS[x[1] - 1].capitalize()} {x[0]}")
+        png = tarjetas.calendario_png(nombre, anio, mes, MESES_LARGOS[mes - 1], c["dias"], resultados)
+        mostrar_tarjeta(png, f"mi_plan_{MESES_LARGOS[mes - 1]}_{anio}.png")
+        return
+
+    import streamlit.components.v1 as components
+
+    st.caption("Usa una foto de tu platillo o tuya. La foto no sale de tu celular.")
+    dia = c["dias"][-1]  # el último día cumplido, para que los números coincidan con la fecha
+    mes = MESES_LARGOS[dia.month - 1]
+    fecha = {"corta": f"{DIAS[dia.weekday()][:3]} {dia.day} de {mes}", "mini": f"{dia.day} {MESES[dia.month - 1]}",
+             "mes": mes}
+    estilos = capas_foto(c["total"], rec.del_mes(c["dias"], dia), c["racha"], fecha, nombre, resultados,
+                         version_tarjetas())
+    components.html(tarjetas.editor_foto_html(estilos, f"mi_dia_{c['total']}.jpg", es_oscuro()),
+                    height=tarjetas.ALTO_EDITOR)
+
+
+def pac_logros(p: dict, pid: str, ahora: datetime):
+    c = constancia(pid)
+    st.subheader("Comparte en Instagram")
+    compartir(p, pid, c)
+
+    st.subheader(f"Reto de {MESES_LARGOS[ahora.month - 1]}")
+    falta = rec.META_RETO - c["mes"]
+    texto = "¡Reto cumplido!" if falta <= 0 else f"Te {'falta' if falta == 1 else 'faltan'} {plural(falta, 'día', 'días')}"
+    st.html(f'<div class="caja"><div class="fila-n"><b>Cumple tu menú {rec.META_RETO} días</b>'
+            f'<b>{c["mes"]}/{rec.META_RETO}</b></div>{barra_html(c["mes"], rec.META_RETO)}'
+            f'<div class="suave">{texto}</div></div>')
+
+    st.subheader("Mi constancia")
+    icono, nombre_nivel, faltan = rec.nivel(c["total"])
+    sub = (f"Te {'falta' if faltan == 1 else 'faltan'} {plural(faltan, 'día', 'días')} para el siguiente nivel."
+           if faltan else "Llegaste al nivel más alto.")
+    st.html(f'<div class="nivel"><i>{icono}</i><div><b>Nivel {nombre_nivel}</b>{sub}</div></div>')
+    st.html(minis_html([("Racha", plural(c["racha"], "día", "días")),
+                        ("Mejor racha", plural(c["mejor"], "día", "días")), ("Días cumplidos", c["total"])]))
+    st.caption(
+        "Un día cuenta cuando marcas al menos el 80% de tus comidas. "
+        f"Cada {rec.DIAS_POR_DESCANSO} días de racha ganas un descanso: si un día no puedes, tu racha sigue. "
+        + ("Tienes 1 descanso guardado." if c["descansos"] == 1 else f"Tienes {c['descansos']} descansos guardados.")
+    )
+
+    st.subheader("Insignias")
+    por_fecha, vigente = menus_de(pid)
+    meta_agua = (meta_agua_menu(por_fecha[vigente]) if por_fecha else None) or meta_agua_de(p)
+    citas = citas_limpias(leer("Citas"))
+    consultas = int(((citas["id_paciente"] == pid) & (citas["estado"] == "atendida")).sum())
+    st.html('<div class="medallas">' + "".join(
+        f'<div class="medalla{"" if n >= m else " falta"}"><i>{e}</i><div><b>{t}</b>'
+        f'<span class="suave">{"Lograda" if n >= m else f"{n} de {m}"}</span></div></div>'
+        for e, t, n, m in rec.insignias(c["dias"], c["mejor"], dias_con_agua(pid, meta_agua), consultas)
+    ) + "</div>")
+
+
+def pac_citas(p: dict, pid: str, ahora: datetime):
+    citas = citas_limpias(leer("Citas"))
+    mias = citas[
+        (citas["id_paciente"] == pid)
+        & (citas["estado"] == "agendada")
+        & (citas["inicio"] > ahora)
+    ].sort_values("inicio")
+
+    st.subheader("Mis próximas citas")
+    if mias.empty:
+        vacio("📅", "No tienes citas agendadas. Elige un horario aquí abajo.")
+    for idx, cita in mias.iterrows():
+        with st.container(border=True):
+            c1, c2 = st.columns([3, 1])
+            c1.markdown(f"**{fecha_bonita(cita['inicio'])}** · {cita['hora']} hrs")
+            if c2.button("Cancelar", key=f"cancelar_{cita['id_cita']}"):
+                st.session_state.confirmar = cita["id_cita"]
+
+            if st.session_state.get("confirmar") == cita["id_cita"]:
+                st.warning("¿Seguro que quieres cancelar esta cita?")
+                s1, s2 = st.columns(2)
+                if s1.button("Sí, cancelar", key=f"si_{cita['id_cita']}", type="primary"):
+                    actualizar_celda("Citas", idx, "estado", "cancelada")
+                    st.session_state.pop("confirmar", None)
+                    st.toast("Cita cancelada")
+                    st.rerun()
+                if s2.button("No", key=f"no_{cita['id_cita']}"):
+                    st.session_state.pop("confirmar", None)
+                    st.rerun()
+
+    st.subheader("Agendar una cita")
+    if not mias.empty:
+        st.info("Ya tienes una cita próxima. Si necesitas otro horario, cancélala primero.")
+    else:
+        opciones = horarios_libres(citas, ahora)
+        if not opciones:
+            st.caption("No hay horarios disponibles por ahora.")
+        else:
+            dia = st.selectbox("Día", list(opciones), format_func=fecha_bonita)
+            hora = st.radio("Horario", opciones[dia], horizontal=True)
+            nota = st.text_input("Motivo o comentario (opcional)")
+
+            if st.button("Agendar cita", type="primary", width="stretch"):
+                # Volver a leer en vivo por si alguien tomó el horario hace un momento
+                actuales = citas_limpias(_vivo("Citas"))
+                inicio = datetime.strptime(f"{dia} {hora}", "%Y-%m-%d %H:%M")
+                tomado = (
+                    (actuales["estado"] == "agendada") & (actuales["inicio"] == inicio)
+                ).any()
+                if tomado:
+                    st.error("Ese horario se acaba de ocupar. Elige otro.")
+                    invalidar("Citas")
+                else:
+                    agregar_filas("Citas", [{
+                        "id_cita": siguiente_id(actuales["id_cita"], "C"),
+                        "id_paciente": pid,
+                        "fecha": str(dia),
+                        "hora": hora,
+                        "estado": "agendada",
+                        "notas": nota,
+                    }])
+                    st.toast("¡Cita agendada! ✅")
+                    st.rerun()
 
 
 def bloqueos_limpios() -> pd.DataFrame:
@@ -2645,7 +2997,7 @@ def editar_horario():
         tabla,
         hide_index=True,
         disabled=["Hora"],
-        use_container_width=True,
+        width="stretch",
         key="editor_horario",
         column_config={d: st.column_config.CheckboxColumn(d[:3]) for d in DIAS},
     )
@@ -2700,7 +3052,7 @@ def seccion_pagos(pacientes: pd.DataFrame, nombres: dict):
                         "total": float(pagos.loc[pagos["mes"] == clave, "monto"].sum())})
     grafica = (
         alt.Chart(pd.DataFrame(ultimos))
-        .mark_bar(color=VERDE, cornerRadiusTopLeft=6, cornerRadiusTopRight=6, size=34)
+        .mark_bar(color="#6FB583" if es_oscuro() else VERDE, cornerRadiusTopLeft=6, cornerRadiusTopRight=6, size=34)
         .encode(
             x=alt.X("mes:N", sort=alt.SortField("orden"), title=None),
             y=alt.Y("total:Q", title=None, axis=alt.Axis(format="$,.0f")),
@@ -2708,11 +3060,11 @@ def seccion_pagos(pacientes: pd.DataFrame, nombres: dict):
         )
         .properties(height=220, background="transparent")
         .configure_view(strokeWidth=0)
-        .configure_axis(labelColor="#6b7a70", labelFont="Nunito",
+        .configure_axis(labelColor="#6b7a70", labelFont="Fredoka",
                         gridColor="#2E3A33" if es_oscuro() else "#E8EFE8",
                         domain=False, ticks=False)
     )
-    st.altair_chart(grafica, use_container_width=True)
+    st.altair_chart(grafica, width="stretch")
 
     precio = numero(st.secrets.get("precio_consulta", "")) or None
     metodos = ["Efectivo", "Transferencia", "Tarjeta"]
@@ -2737,7 +3089,7 @@ def seccion_pagos(pacientes: pd.DataFrame, nombres: dict):
                 monto = b.number_input("Monto", min_value=0.0, step=50.0, value=precio,
                                        key=f"monto_{cita['id_cita']}")
                 metodo = c.selectbox("Método", metodos, key=f"met_{cita['id_cita']}")
-                if d.button("Registrar", key=f"pago_{cita['id_cita']}", use_container_width=True):
+                if d.button("Registrar", key=f"pago_{cita['id_cita']}", width="stretch"):
                     if not monto:
                         st.error("Escribe el monto.")
                     else:
@@ -2799,6 +3151,98 @@ def seccion_pagos(pacientes: pd.DataFrame, nombres: dict):
                 st.rerun()
 
 
+# ================================================================ Panel: inicio
+@st.cache_data(ttl=180, show_spinner=False)
+def cumplimiento_semana(pids: tuple, hoy: str, versiones: tuple) -> dict:
+    """{paciente: (comidas marcadas, comidas del plan, días con registro)} de los últimos 7 días, solo con menú."""
+    registro = leer("Registro")
+    dias = [datetime.strptime(hoy, "%Y-%m-%d").date() - timedelta(days=n) for n in range(7)]
+    if not registro.empty:
+        registro["fecha"] = registro["fecha"].apply(fecha_iso)
+        registro = registro[registro["fecha"].isin([str(d) for d in dias])]
+        registro = registro.drop_duplicates(["id_paciente", "fecha", "comida"])
+    salida = {}
+    for pid in pids:
+        por_fecha, vigente = menus_de(pid)
+        if not por_fecha:
+            continue
+        m = menu_limpio(por_fecha[vigente])
+        plan = sum(len(comidas_del_dia(m, DIAS[d.weekday()])) for d in dias)
+        suyas = registro[registro["id_paciente"] == pid] if not registro.empty else registro
+        salida[pid] = (len(suyas), plan, int(suyas["fecha"].nunique()) if len(suyas) else 0)
+    return salida
+
+
+def cumplimiento_de(pids) -> dict:
+    v = _memoria()["versiones"]
+    return cumplimiento_semana(tuple(pids), str(ahora_mx().date()), (v.get("Registro", 0), v.get("Menus", 0)))
+
+
+def pct(hechas: int, plan: int) -> int:
+    return min(100, round(hechas / plan * 100)) if plan else 0
+
+
+def panel_inicio(pacientes: pd.DataFrame, nombres: dict, telefonos: dict):
+    ahora = ahora_mx()
+    citas = citas_limpias(leer("Citas"))
+    agendadas = citas[citas["estado"] == "agendada"].dropna(subset=["inicio"])
+    hoy = agendadas[agendadas["inicio"].dt.date == ahora.date()].sort_values("inicio")
+    activas = pacientes[pacientes["activo"].astype(str).str.strip().str.upper() == "SI"]
+
+    pagos = leer("Pagos")
+    ingresos = 0.0
+    if not pagos.empty:
+        este_mes = pagos["fecha"].apply(fecha_iso).str[:7] == ahora.strftime("%Y-%m")
+        ingresos = pd.to_numeric(pagos.loc[este_mes, "monto"], errors="coerce").fillna(0).sum()
+    st.html(minis_html([("Citas hoy", len(hoy)), ("Pacientes activas", len(activas)),
+                        ("Ingresos del mes", f"${ingresos:,.0f}")]))
+
+    izq, der = st.columns(2, gap="large")
+    with izq:
+        st.subheader("Citas de hoy")
+        if hoy.empty:
+            st.caption("No tienes citas hoy.")
+        for _, cita in hoy.iterrows():
+            nombre = str(nombres.get(cita["id_paciente"], cita["id_paciente"]))
+            nota = f'<div class="suave">{html.escape(str(cita["notas"]))}</div>' if str(cita["notas"]).strip() else ""
+            st.html(f'<div class="caja"><div class="fila-n"><b>{html.escape(nombre)}</b>'
+                    f'<b>{cita["hora"]}</b></div>{nota}</div>')
+
+        st.subheader("Requieren seguimiento")
+        avisos = alertas_seguimiento(pacientes, citas, ahora)
+        if not avisos:
+            st.caption("Todo en orden: nadie necesita seguimiento.")
+
+        def tarjeta_aviso(pid_a, nombre_a, motivos):
+            st.html(f'<div class="alerta"><b>{html.escape(nombre_a)}</b><br>'
+                    f'{" · ".join(html.escape(x) for x in motivos)}</div>')
+            enlace = link_whatsapp(
+                telefonos.get(pid_a, ""),
+                f"Hola {(nombre_a.split() or [''])[0].title()}, ¿cómo vas con tu plan? "
+                "Cuando gustes agenda tu siguiente cita en la app 🌿",
+            )
+            if enlace:
+                st.link_button("💬 Escribirle", enlace, width="stretch")
+
+        for a in avisos[:5]:
+            tarjeta_aviso(*a)
+        if len(avisos) > 5:
+            with st.expander(f"Ver {len(avisos) - 5} más"):
+                for a in avisos[5:]:
+                    tarjeta_aviso(*a)
+
+    with der:
+        st.subheader("Cómo van esta semana")
+        st.caption("Comidas marcadas en los últimos 7 días.")
+        datos = cumplimiento_de(activas["id_paciente"])
+        if not datos:
+            st.caption("Aparecerán aquí cuando tengan un menú asignado.")
+        for pid_c, (hechas, plan, _) in sorted(datos.items(), key=lambda x: -pct(x[1][0], x[1][1])):
+            st.html(f'<div class="caja"><div class="fila-n"><b>{html.escape(str(nombres.get(pid_c, pid_c)))}</b>'
+                    f'<b>{pct(hechas, plan)}%</b></div>{barra_html(hechas, plan)}'
+                    f'<div class="suave">{hechas} de {plan} comidas</div></div>')
+
+
 # ================================================================ Panel general
 def elegir_paciente(pacientes: pd.DataFrame, clave: str, etiqueta_fija: bool = False):
     if pacientes.empty:
@@ -2844,9 +3288,12 @@ def panel_nutriologa():
     nombres = dict(zip(pacientes["id_paciente"], pacientes["nombre"]))
     telefonos = dict(zip(pacientes["id_paciente"], pacientes.get("telefono", pd.Series(dtype=str))))
 
-    tab_agenda, tab_pac, tab_med, tab_menu, tab_pagos = st.tabs(
-        ["📅 Agenda", "👥 Pacientes", "📏 Mediciones", "🍽️ Menús", "💰 Pagos"]
+    tab_inicio, tab_agenda, tab_pac, tab_med, tab_menu, tab_pagos = st.tabs(
+        ["🏠 Inicio", "📅 Agenda", "👥 Pacientes", "📏 Mediciones", "🍽️ Menús", "💰 Pagos"]
     )
+
+    with tab_inicio:
+        panel_inicio(pacientes, nombres, telefonos)
 
     # ---------------------------------------------------------- Agenda
     with tab_agenda:
@@ -2862,23 +3309,6 @@ def panel_nutriologa():
         c1.metric("Citas hoy", len(hoy))
         c2.metric("Próximas", len(proximas))
         c3.metric("Pacientes activos", int(activos))
-
-        avisos = alertas_seguimiento(pacientes, citas, ahora)
-        if avisos:
-            with st.expander(f"⚠️ Seguimiento · {len(avisos)} paciente(s)", expanded=True):
-                for pid_a, nombre_a, motivos in avisos:
-                    a, b = st.columns([4, 1], vertical_alignment="center")
-                    a.html(
-                        f'<div class="alerta"><b>{html.escape(nombre_a)}</b> · '
-                        f'{" · ".join(html.escape(x) for x in motivos)}</div>'
-                    )
-                    enlace = link_whatsapp(
-                        telefonos.get(pid_a, ""),
-                        f"Hola {nombre_a.split()[0].title()}, ¿cómo vas con tu plan? "
-                        "Cuando gustes agenda tu siguiente cita en la app 🌿",
-                    )
-                    if enlace:
-                        b.link_button("💬 Escribirle", enlace, use_container_width=True)
 
         def tarjeta_cita(idx, cita, pasada: bool):
             with st.container(border=True):
@@ -2901,8 +3331,8 @@ def panel_nutriologa():
                     )
                     enlace = link_whatsapp(telefonos.get(cita["id_paciente"], ""), mensaje)
                     if enlace:
-                        b.link_button("💬 Recordar por WhatsApp", enlace, use_container_width=True)
-                    if b.button("Cancelar", key=f"ca_{cita['id_cita']}", use_container_width=True):
+                        b.link_button("💬 Recordar por WhatsApp", enlace, width="stretch")
+                    if b.button("Cancelar", key=f"ca_{cita['id_cita']}", width="stretch"):
                         actualizar_celda("Citas", idx, "estado", "cancelada")
                         st.rerun()
 
@@ -2980,7 +3410,7 @@ def panel_nutriologa():
         if not pacientes.empty:
             columnas = [c for c in ["id_paciente", "nombre", "telefono", "objetivo", "meta_peso", "activo"]
                         if c in pacientes.columns]
-            st.dataframe(pacientes[columnas].astype(str), hide_index=True, use_container_width=True)
+            st.dataframe(pacientes[columnas].astype(str), hide_index=True, width="stretch")
 
         with st.expander("➕ Dar de alta paciente"):
             with st.form("alta", clear_on_submit=True):
@@ -3148,22 +3578,13 @@ def panel_nutriologa():
         pid = elegir_paciente(pacientes, "pac_med", etiqueta_fija=True)
         if pid:
             # Cumplimiento de los últimos 7 días (comidas que la paciente marcó)
-            por_fecha, vigente = menus_de(pid)
-            registro = leer("Registro")
-            if por_fecha and not registro.empty:
-                m_v = menu_limpio(por_fecha[vigente])
-                hace7 = ahora_mx().date() - timedelta(days=6)
-                registro["fecha"] = registro["fecha"].apply(fecha_iso)
-                r = registro[(registro["id_paciente"] == pid) & (registro["fecha"] >= str(hace7))]
-                esperadas = sum(
-                    len(comidas_del_dia(m_v, DIAS[(hace7 + timedelta(days=i)).weekday()]))
-                    for i in range(7)
-                )
-                marcadas = len(r)
+            datos = cumplimiento_de([pid]).get(pid)
+            if datos:
+                hechas, plan, con_registro = datos
                 c1, c2, c3 = st.columns(3)
-                c1.metric("Comidas marcadas (7 días)", marcadas)
-                c2.metric("Cumplimiento", f"{(marcadas / esperadas * 100) if esperadas else 0:.0f}%")
-                c3.metric("Días con registro", r["fecha"].nunique())
+                c1.metric("Comidas marcadas (7 días)", hechas)
+                c2.metric("Cumplimiento", f"{pct(hechas, plan)}%")
+                c3.metric("Días con registro", con_registro)
 
             with st.form("medicion", clear_on_submit=True):
                 fecha = st.date_input(
@@ -3223,7 +3644,7 @@ def panel_nutriologa():
                 if "notas" in tabla:
                     columnas.append("notas")
                 tabla = tabla[columnas].rename(columns=nombres_col)
-                st.dataframe(tabla, hide_index=True, use_container_width=True)
+                st.dataframe(tabla, hide_index=True, width="stretch")
 
     # ---------------------------------------------------------- Menús
     with tab_menu:
@@ -3286,7 +3707,7 @@ def panel_nutriologa():
                 inicio = c1.date_input(
                     "Vigente a partir de", value=ahora_mx().date(), format="DD/MM/YYYY"
                 )
-                if c2.button("💾 Guardar menú", type="primary", use_container_width=True):
+                if c2.button("💾 Guardar menú", type="primary", width="stretch"):
                     if not filas:
                         st.error("El menú está vacío.")
                     else:
@@ -3323,7 +3744,7 @@ def panel_nutriologa():
                             menu_pdf(actual, fila_p, pd.to_datetime(version), ultimo_peso(pid)),
                             file_name=f"{nombre_pac.upper()}. {pd.to_datetime(version):%d-%m-%Y}.pdf",
                             mime="application/pdf",
-                            use_container_width=True,
+                            width="stretch",
                             key=f"pdf_admin_menu_{pid}",
                         )
                     except ImportError:
