@@ -456,6 +456,15 @@ input:-webkit-autofill, input:-webkit-autofill:hover, input:-webkit-autofill:foc
 [class*="st-key-tarjeta_"] .t-body .m-tit { text-align:left !important; font-size:.95rem !important; margin:2px 0 !important; }
 [data-testid="stVegaLiteChart"] { padding:10px 0 !important; overflow:hidden !important; }
 .minis em { display:inline-block; font-style:normal; font-size:.82rem; color:#1D3327; margin-top:3px; }
+[data-testid="stTextArea"] textarea, [data-testid="stTextArea"] div:has(> textarea) { background-color:#FFFFFF !important; }
+[data-testid="stDateInput"] [role="group"], [data-testid="stDateInput"] div:has(> [role="group"]), [data-testid="stDateInput"] button {
+  background-color:#FFFFFF !important; }
+.st-key-actualizar_panel button { background:#FFFFFF !important; border:1px solid #DCE9DA !important; border-radius:18px !important; min-height:48px; }
+[data-testid="stFileUploader"] section { background:#F4F9F1 !important; border-radius:18px !important; }
+.lista { border:1px solid #DCE9DA; border-radius:18px; overflow-x:auto; background:#fff; margin:4px 0 8px; }
+.lista table { border-collapse:collapse; width:100%; font-size:.95rem; color:#1D3327; }
+.lista th { text-align:left; background:#DDEFD8; color:#1F5B3A; font-weight:600; padding:10px 14px; white-space:nowrap; }
+.lista td { padding:10px 14px; border-top:1px solid #E8EFE8; }
 /* Línea que Streamlit dibuja debajo de las pestañas */
 [data-testid="stTabs"] .react-aria-SelectionIndicator { display:none !important; }
 [data-testid="stTabs"] [role="tablist"]::after { display:none !important; }
@@ -1129,16 +1138,16 @@ def extras_html(m: pd.DataFrame) -> str:
 
 CSS_CUADRICULA = """<style>
 .block-container { max-width: 1500px !important; }
-.g-head { background:#6F9A7C; color:#fff; border-radius:10px; text-align:center; padding:8px 4px;
+.g-head { background:#1F6B3E; color:#fff; border-radius:10px; text-align:center; padding:8px 4px;
   font-weight:600; font-size:.78rem; letter-spacing:.6px; }
 .g-comida { background:#E5EFE2; color:#36594A; border-radius:10px; text-align:center; padding:10px 4px;
   font-weight:600; font-size:.8rem; letter-spacing:.5px; margin-bottom:6px; }
-textarea { font-size:13.5px !important; line-height:1.4 !important; }
+@media (min-width: 900px) { [data-testid="stTextArea"] textarea { font-size:13px !important; line-height:1.4 !important; padding:8px !important; } }
 [data-testid="stTextArea"] textarea,
 [data-testid="stTextArea"] [data-baseweb="textarea"],
 [data-testid="stTextArea"] [data-baseweb="base-input"] {
-  background-color:#F8F3E6 !important; color:#33433A !important;
-  -webkit-text-fill-color:#33433A !important;
+  background-color:#FFFFFF !important; color:#1D3327 !important;
+  -webkit-text-fill-color:#1D3327 !important;
 }
 [data-testid="stTextArea"] textarea { border-radius:12px !important; }
 [data-testid="stTextArea"] textarea::placeholder {
@@ -1198,7 +1207,7 @@ def capturar_semana(actual: pd.DataFrame, tiempos: list[str], k: str) -> list[di
         with cols[0]:
             st.html(f'<div class="g-comida">{comida.upper()}</div>')
             _inicial(clave_igual, solo_todos)
-            st.toggle("Igual toda la semana", key=clave_igual)
+            st.toggle("Igual diario", key=clave_igual)
 
         if igual:
             inicial = texto_de(de_c[de_c["dia"] == "Todos"]) or texto_de(items_de(de_c, "Lunes", comida))
@@ -2027,8 +2036,7 @@ def datos_tarjeta(pid: str, p: dict) -> dict:
     agua = leer("Agua")
     if not agua.empty:
         d["agua"] = int(en_ml(agua[agua["id_paciente"] == pid]).sum())
-    citas = citas_limpias(leer("Citas"))
-    d["consultas"] = int(((citas["id_paciente"] == pid) & (citas["estado"] == "atendida")).sum())
+    d["consultas"] = consultas_de(pid)
     return d
 
 
@@ -2831,8 +2839,7 @@ def pac_logros(p: dict, pid: str, ahora: datetime):
     st.subheader("Insignias")
     por_fecha, vigente = menus_de(pid)
     meta_agua = (meta_agua_menu(por_fecha[vigente]) if por_fecha else None) or meta_agua_de(p)
-    citas = citas_limpias(leer("Citas"))
-    consultas = int(((citas["id_paciente"] == pid) & (citas["estado"] == "atendida")).sum())
+    consultas = consultas_de(pid)
     st.html('<div class="medallas">' + "".join(
         f'<div class="medalla{"" if n >= m else " falta"}"><i>{e}</i><div><b>{t}</b>'
         f'<span class="suave">{"Lograda" if n >= m else f"{n} de {m}"}</span></div></div>'
@@ -2947,6 +2954,13 @@ def horarios_libres(citas: pd.DataFrame, ahora: datetime) -> dict:
 
 
 # ================================================================ Panel: seguimiento, horario y pagos
+def consultas_de(pid: str) -> int:
+    """Días distintos con cita atendida o con medición (lo de antes de la app solo tiene medición)."""
+    citas = citas_limpias(leer("Citas"))
+    atendidas = citas[(citas["id_paciente"] == pid) & (citas["estado"] == "atendida")]
+    return len(set(atendidas["fecha"]) | {str(f.date()) for f in mediciones_de(pid)["fecha"]})
+
+
 def alertas_seguimiento(pacientes: pd.DataFrame, citas: pd.DataFrame, ahora: datetime) -> list:
     """[(id, nombre, [motivos])] de pacientes activas que necesitan seguimiento."""
     if pacientes.empty:
@@ -2964,12 +2978,12 @@ def alertas_seguimiento(pacientes: pd.DataFrame, citas: pd.DataFrame, ahora: dat
         motivos = []
         suyas = citas[citas["id_paciente"] == pid].dropna(subset=["inicio"])
         proxima = suyas[(suyas["estado"] == "agendada") & (suyas["inicio"] > ahora)]
-        atendidas = suyas[suyas["estado"] == "atendida"]
+        fechas = [*suyas.loc[suyas["estado"] == "atendida", "inicio"], *mediciones_de(pid)["fecha"]]
         if proxima.empty:
-            if atendidas.empty:
+            if not fechas:
                 motivos.append("sin consultas registradas")
             else:
-                dias = (ahora - atendidas["inicio"].max()).days
+                dias = (ahora - max(fechas)).days
                 if dias > 30:
                     motivos.append(f"{dias} días sin cita")
         por_fecha, vigente = menus_de(pid)
@@ -3059,11 +3073,11 @@ def seccion_pagos(pacientes: pd.DataFrame, nombres: dict):
         alt.Chart(pd.DataFrame(ultimos))
         .mark_bar(color=VERDE, cornerRadiusTopLeft=6, cornerRadiusTopRight=6, size=34)
         .encode(
-            x=alt.X("mes:N", sort=alt.SortField("orden"), title=None),
+            x=alt.X("mes:N", sort=alt.SortField("orden"), title=None, axis=alt.Axis(labelAngle=0)),
             y=alt.Y("total:Q", title=None, axis=alt.Axis(format="$,.0f")),
             tooltip=[alt.Tooltip("mes:N", title="Mes"), alt.Tooltip("total:Q", title="Ingresos", format="$,.0f")],
         )
-        .properties(height=220, background="transparent")
+        .properties(height=220, background="transparent", padding={"left": 14, "right": 16, "top": 8, "bottom": 5})
         .configure_view(strokeWidth=0)
         .configure_axis(labelColor="#6b7a70", labelFont="Fredoka",
                         gridColor="#E8EFE8",
@@ -3125,7 +3139,7 @@ def seccion_pagos(pacientes: pd.DataFrame, nombres: dict):
             guardar = st.form_submit_button("Guardar pago", type="primary")
         if guardar:
             if not pid or not monto:
-                st.error("Elige la paciente y escribe el monto.")
+                st.error("Elige al paciente y escribe el monto.")
             else:
                 agregar_filas("Pagos", [{
                     "id_pago": siguiente_id(pagos["id_pago"], "PG"),
@@ -3154,6 +3168,315 @@ def seccion_pagos(pacientes: pd.DataFrame, nombres: dict):
             if c.button("🗑️", key=f"bp_{pg['id_pago']}"):
                 borrar_donde("Pagos", id_pago=pg["id_pago"])
                 st.rerun()
+
+
+# ================================================================ Panel: subir pacientes con su historial
+COLUMNAS_IMPORTAR = {
+    "Pacientes": [  # (encabezado en el Excel, columna del Sheet, ejemplo)
+        ("Nombre completo", "nombre", "EJEMPLO Ana Pérez López"), ("Código (solo si ya tiene)", "codigo", ""),
+        ("Teléfono", "telefono", "8112345678"), ("Correo", "correo", ""), ("Objetivo", "objetivo", "Bajar grasa"),
+        ("Meta de peso (kg)", "meta_peso", 62), ("Fecha de nacimiento", "fecha_nacimiento", "15/03/1992"),
+        ("Estatura (m)", "estatura_m", 1.62), ("Fecha en que inició", "fecha_alta", "10/02/2026"),
+        ("Agua al día (ml)", "meta_agua", 2000),
+    ],
+    "Mediciones": [
+        ("Nombre completo o código", "quien", "EJEMPLO Ana Pérez López"), ("Fecha", "fecha", "10/02/2026"),
+        ("Peso (kg)", "peso_kg", 70.5), ("Circunferencia abdominal (cm)", "cintura_cm", 88),
+        ("Cadera (cm)", "cadera_cm", 102), ("Grasa (%)", "grasa_pct", 34.2), ("Músculo (%)", "musculo_pct", 28.1),
+        ("Notas para el paciente", "notas", ""),
+    ],
+}
+# Fuera de estos límites se marca como duda en vez de subirlo
+LIMITES = {"peso_kg": (20, 350), "meta_peso": (20, 350), "cintura_cm": (30, 250), "cadera_cm": (30, 250),
+           "grasa_pct": (2, 75), "musculo_pct": (5, 75), "estatura_m": (1.0, 2.3), "meta_agua": (250, 8000)}
+
+
+def tabla_html(encabezados: list, filas: list) -> str:
+    cab = "".join(f"<th>{html.escape(str(x))}</th>" for x in encabezados)
+    cuerpo = "".join("<tr>" + "".join(f"<td>{html.escape(str(x))}</td>" for x in f) + "</tr>" for f in filas)
+    return f'<div class="lista"><table><thead><tr>{cab}</tr></thead><tbody>{cuerpo}</tbody></table></div>'
+
+
+def excel_de(hojas: dict) -> bytes:
+    """{hoja: (encabezados, filas)} -> archivo de Excel."""
+    from io import BytesIO
+
+    from openpyxl import Workbook
+    from openpyxl.styles import Alignment, Font, PatternFill
+    from openpyxl.utils import get_column_letter
+
+    wb = Workbook()
+    wb.remove(wb.active)
+    for nombre, (encabezados, filas) in hojas.items():
+        ws = wb.create_sheet(nombre)
+        ws.append(encabezados)
+        for f in filas:
+            ws.append(f)
+        for n, c in enumerate(ws[1], start=1):
+            c.font = Font(bold=True, color="FFFFFF")
+            c.fill = PatternFill("solid", fgColor="1F6B3E")
+            c.alignment = Alignment(wrap_text=True, vertical="center")
+            largo = max(len(str(x)) for x in [encabezados[n - 1], *(f[n - 1] for f in filas)])
+            ws.column_dimensions[get_column_letter(n)].width = min(max(14, largo + 2), 60)
+        ws.freeze_panes = "A2"
+    salida = BytesIO()
+    wb.save(salida)
+    return salida.getvalue()
+
+
+def plantilla_importar() -> bytes:
+    return excel_de({h: ([c[0] for c in cols], [[c[2] for c in cols]]) for h, cols in COLUMNAS_IMPORTAR.items()})
+
+
+def fecha_excel(valor):
+    """Fecha de Excel, 'DD/MM/AAAA' o 'AAAA-MM-DD'. Si no es clara, None (no se adivina)."""
+    if isinstance(valor, datetime):
+        return valor.date()
+    t = str(valor).strip()
+    for formato in ("%d/%m/%Y", "%d-%m-%Y", "%Y-%m-%d", "%Y-%m-%d %H:%M:%S"):
+        try:
+            return datetime.strptime(t, formato).date()
+        except ValueError:
+            pass
+    return None
+
+
+def leer_importacion(archivo, pacientes: pd.DataFrame) -> dict:
+    """Revisa el Excel. No escribe nada: separa lo que se puede subir de lo que tiene dudas."""
+    libro = pd.read_excel(archivo, sheet_name=None, dtype=object)
+    hojas_x = {sin_acentos(h): df for h, df in libro.items()}
+    dudas, datos = [], {}
+    for h, cols in COLUMNAS_IMPORTAR.items():
+        df = hojas_x.get(sin_acentos(h))
+        if df is None:
+            if h == "Pacientes":
+                dudas.append((h, "—", "Falta esta hoja en el archivo."))
+            datos[h] = []
+            continue
+        por_nombre = {normalizar_nombre(c): c for c in df.columns}
+        faltan = [c[0] for c in cols if normalizar_nombre(c[0]) not in por_nombre]
+        if faltan:
+            dudas.append((h, 1, "No encontré estas columnas: " + ", ".join(faltan)))
+        renglones = []
+        for n, fila in df.iterrows():
+            r = {}
+            for titulo, campo, _ in cols:
+                v = fila[por_nombre[normalizar_nombre(titulo)]] if normalizar_nombre(titulo) in por_nombre else ""
+                v = "" if pd.isna(v) else v
+                if isinstance(v, float) and v.is_integer() and campo in ("telefono", "codigo", "quien"):
+                    v = int(v)
+                r[campo] = v.strip() if isinstance(v, str) else v
+            if any(str(v) != "" for v in r.values()) and not str(r[cols[0][1]]).upper().startswith("EJEMPLO"):
+                renglones.append((n + 2, r))  # número de renglón como se ve en Excel
+        datos[h] = renglones
+
+    hoy = ahora_mx().date()
+
+    def revisar(h, n, r, campos_num, campos_fecha):
+        """Convierte números y fechas; lo que no cuadra se anota y regresa False."""
+        bien = True
+        titulo = {campo: t for t, campo, _ in COLUMNAS_IMPORTAR[h]}
+        for c in campos_num:
+            if str(r[c]) == "":
+                continue
+            v = numero(r[c])
+            if c == "estatura_m" and v and v > 3:
+                v = v / 100  # la escribieron en cm
+            lo, hi = LIMITES[c]
+            if v is None or not lo <= v <= hi:
+                dudas.append((h, n, f"{titulo[c]}: «{r[c]}» no parece correcto."))
+                bien = False
+            else:
+                r[c] = round(v, 2)
+        for c in campos_fecha:
+            if str(r[c]) == "":
+                continue
+            f = fecha_excel(r[c])
+            if f is None or f > hoy or f.year < 1920:
+                dudas.append((h, n, f"{titulo[c]}: «{r[c]}» no es una fecha válida (usa DD/MM/AAAA)."))
+                bien = False
+            else:
+                r[c] = str(f)
+        return bien
+
+    existentes, repetidos_app = {}, set()
+    for _, x in pacientes.iterrows():
+        clave = normalizar_nombre(x["nombre"])
+        if clave in existentes:
+            repetidos_app.add(clave)
+        existentes[clave] = x["id_paciente"]
+    codigos = set(pacientes["id_paciente"]) if not pacientes.empty else set()
+    nombre_de = dict(zip(pacientes["id_paciente"], pacientes["nombre"])) if not pacientes.empty else {}
+
+    nuevos, ya_estaban, vistos, malos = [], {}, set(), set()
+    for n, r in datos["Pacientes"]:
+        clave, codigo = normalizar_nombre(r["nombre"]), str(r["codigo"]).strip().upper()
+        if codigo:
+            if codigo not in codigos:
+                dudas.append(("Pacientes", n, f"El código {codigo} no existe en la app."))
+                malos.add(clave)
+            else:
+                ya_estaban[codigo] = nombre_de[codigo]
+                existentes[clave] = codigo
+                repetidos_app.discard(clave)
+            continue
+        if not clave:
+            dudas.append(("Pacientes", n, "Falta el nombre."))
+        elif clave in vistos:
+            dudas.append(("Pacientes", n, f"«{r['nombre']}» está repetido en el archivo."))
+        elif clave in repetidos_app:
+            dudas.append(("Pacientes", n, f"En la app hay más de un «{r['nombre']}»: escribe su código."))
+            malos.add(clave)
+        elif clave in existentes:
+            ya_estaban[existentes[clave]] = nombre_de[existentes[clave]]
+        elif revisar("Pacientes", n, r, ("meta_peso", "estatura_m", "meta_agua"), ("fecha_nacimiento", "fecha_alta")):
+            nuevos.append({**r, "clave": clave})
+        else:
+            malos.add(clave)
+        vistos.add(clave)
+
+    claves_nuevas = {x["clave"] for x in nuevos}
+    previas = leer("Mediciones")
+    ya_medidas = set(zip(previas["id_paciente"], previas["fecha"].apply(fecha_iso))) if not previas.empty else set()
+    mediciones, omitidas, en_archivo = [], 0, set()
+    for n, r in datos["Mediciones"]:
+        texto, clave = str(r["quien"]).strip().upper(), normalizar_nombre(r["quien"])
+        if texto in codigos:
+            quien = texto
+        elif clave in claves_nuevas:
+            quien = clave
+        elif clave in repetidos_app:
+            dudas.append(("Mediciones", n, f"En la app hay más de un «{r['quien']}»: escribe su código."))
+            continue
+        elif clave in existentes:
+            quien = existentes[clave]
+        else:
+            motivo = "tiene una duda en la hoja Pacientes" if clave in malos else "no está en la hoja Pacientes ni en la app"
+            dudas.append(("Mediciones", n, f"«{r['quien']}» {motivo}."))
+            continue
+        if str(r["fecha"]) == "":
+            dudas.append(("Mediciones", n, "Falta la fecha."))
+            continue
+        medidas = ("peso_kg", "cintura_cm", "cadera_cm", "grasa_pct", "musculo_pct")
+        if not revisar("Mediciones", n, r, medidas, ("fecha",)):
+            continue
+        if all(str(r[c]) == "" for c in medidas):
+            dudas.append(("Mediciones", n, "No trae ninguna medida."))
+        elif (quien, r["fecha"]) in ya_medidas:
+            omitidas += 1
+        elif (quien, r["fecha"]) in en_archivo:
+            dudas.append(("Mediciones", n, f"«{r['quien']}» ya tiene otra medición con esa fecha en el archivo."))
+        else:
+            en_archivo.add((quien, r["fecha"]))
+            mediciones.append({**r, "quien": quien})
+    return {"nuevos": nuevos, "ya_estaban": ya_estaban, "mediciones": mediciones, "omitidas": omitidas, "dudas": dudas}
+
+
+def contrasena_temporal() -> str:
+    import secrets
+
+    return "".join(secrets.choice("abcdefghjkmnpqrstuvwxyz23456789") for _ in range(8))  # sin letras que se confunden
+
+
+def subir_importacion(plan: dict):
+    """Escribe pacientes y mediciones. Las contraseñas solo se guardan cifradas; aquí se muestran una vez."""
+    primera = {}
+    for x in plan["mediciones"]:
+        primera[x["quien"]] = min(primera.get(x["quien"], x["fecha"]), x["fecha"])
+    vivos = _vivo("Pacientes")
+    ids = vivos["id_paciente"] if not vivos.empty else pd.Series(dtype=str)
+    siguiente = int(siguiente_id(ids, "P")[1:])
+    codigo_de, accesos, filas = {}, [], []
+    for k, x in enumerate(plan["nuevos"]):
+        pid, pwd = f"P{siguiente + k:03d}", contrasena_temporal()
+        codigo_de[x["clave"]] = pid
+        accesos.append({"codigo": pid, "nombre": x["nombre"], "telefono": str(x["telefono"]), "contrasena": pwd})
+        filas.append({
+            "id_paciente": pid, "nombre": x["nombre"], "telefono": str(x["telefono"]), "correo": x["correo"],
+            "contrasena": crear_hash(pwd), "objetivo": x["objetivo"],
+            "fecha_alta": x["fecha_alta"] or primera.get(x["clave"], str(ahora_mx().date())), "activo": "SI",
+            "meta_peso": x["meta_peso"], "fecha_nacimiento": x["fecha_nacimiento"], "estatura_m": x["estatura_m"],
+            "meta_agua": x["meta_agua"] or 2000, "cambiar_pwd": "SI", "acepto_aviso": "",
+        })
+    if filas:
+        agregar_filas("Pacientes", filas)
+    # Antes de seguir: si fallaran las mediciones, las contraseñas ya creadas no se pierden
+    st.session_state.importado = {"accesos": accesos, "mediciones": 0}
+    if plan["mediciones"]:
+        agregar_filas("Mediciones", [
+            {"id_paciente": codigo_de.get(x["quien"], x["quien"]), **{c: v for c, v in x.items() if c != "quien"}}
+            for x in sorted(plan["mediciones"], key=lambda x: (x["quien"], x["fecha"]))
+        ])
+        st.session_state.importado["mediciones"] = len(plan["mediciones"])
+
+
+def mensaje_acceso(a: dict) -> str:
+    liga = str(st.secrets.get("url_app", "https://sofiagauna-nutricion.streamlit.app/"))
+    return (f"Hola {str(a['nombre']).split()[0].title()}, ya puedes ver tu menú y tu progreso en la app: {liga}\n"
+            f"Tu código: {a['codigo']}\nTu contraseña temporal: {a['contrasena']}\n"
+            "Al entrar te pedirá crear la tuya 🌿")
+
+
+def mostrar_importado():
+    hecho = st.session_state.importado
+    st.success(f"Listo: {plural(len(hecho['accesos']), 'paciente nuevo', 'pacientes nuevos')} y "
+               f"{plural(hecho['mediciones'], 'medición', 'mediciones')}.")
+    if hecho["accesos"]:
+        st.warning("Descarga los accesos ahora: por seguridad, las contraseñas no se pueden volver a ver. "
+                   "Si se pierde alguna, usa Restablecer contraseña.")
+        st.download_button(
+            "📥 Descargar códigos y contraseñas", excel_de({"Accesos": (
+                ["Código", "Nombre", "Teléfono", "Contraseña temporal", "Mensaje"],
+                [[a["codigo"], a["nombre"], a["telefono"], a["contrasena"], mensaje_acceso(a)] for a in hecho["accesos"]],
+            )}), file_name="accesos_pacientes.xlsx", key="bajar_accesos", type="primary",
+            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+        for a in hecho["accesos"]:
+            c1, c2 = st.columns([3, 1], vertical_alignment="center")
+            c1.markdown(f"**{a['codigo']}** · {a['nombre']} · `{a['contrasena']}`")
+            enlace = link_whatsapp(a["telefono"], mensaje_acceso(a))
+            if enlace:
+                c2.link_button("💬 Enviar acceso", enlace, width="stretch")
+    if st.button("Terminé, ocultar contraseñas", key="cerrar_importado"):
+        st.session_state.pop("importado")
+        st.rerun()
+
+
+def seccion_importar(pacientes: pd.DataFrame):
+    if "importado" in st.session_state:
+        mostrar_importado()
+        return
+    st.markdown("Crea de una vez a los pacientes que ya atiendes, con todas sus mediciones anteriores. "
+                "La app les genera su código y una contraseña temporal.")
+    st.download_button("📄 Descargar plantilla", plantilla_importar(), file_name="plantilla_pacientes.xlsx",
+                       mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", key="plantilla_importar")
+    archivo = st.file_uploader("Sube aquí la plantilla llena", type=["xlsx"], key="archivo_importar")
+    if not archivo:
+        return
+    try:
+        plan = leer_importacion(archivo, pacientes)
+    except Exception:
+        st.error("No pude leer el archivo. Usa la plantilla y guárdala como .xlsx.")
+        return
+    st.markdown(f"**{plural(len(plan['nuevos']), 'paciente nuevo', 'pacientes nuevos')}** y "
+                f"**{plural(len(plan['mediciones']), 'medición', 'mediciones')}** listos para subir.")
+    if plan["nuevos"]:
+        cuantas = pd.Series([x["quien"] for x in plan["mediciones"]], dtype=str).value_counts()
+        st.html(tabla_html(["Nombre", "Teléfono", "Inició", "Mediciones"], [
+            [x["nombre"], x["telefono"] or "—", x["fecha_alta"] or "con su primera medición", int(cuantas.get(x["clave"], 0))]
+            for x in plan["nuevos"]]))
+    if plan["ya_estaban"]:
+        st.info("Ya están en la app, no se crean otra vez (solo se agregan sus mediciones nuevas): "
+                + ", ".join(f"{n} ({c})" for c, n in plan["ya_estaban"].items()))
+    if plan["omitidas"]:
+        st.caption(f"{plural(plan['omitidas'], 'medición ya estaba guardada', 'mediciones ya estaban guardadas')} y no se repite.")
+    if plan["dudas"]:
+        st.warning(f"{plural(len(plan['dudas']), 'renglón con duda', 'renglones con dudas')}: esto **no** se sube. "
+                   "Corrígelo en el Excel y vuelve a subir el archivo; lo que ya se guardó no se duplica.")
+        st.html(tabla_html(["Hoja", "Renglón", "Qué revisar"], plan["dudas"]))
+    if (plan["nuevos"] or plan["mediciones"]) and st.button("Subir a la app", type="primary", key="subir_importar"):
+        with st.spinner("Subiendo…"):
+            subir_importacion(plan)
+        st.rerun()
 
 
 # ================================================================ Panel: inicio
@@ -3199,7 +3522,7 @@ def panel_inicio(pacientes: pd.DataFrame, nombres: dict, telefonos: dict):
     if not pagos.empty:
         este_mes = pagos["fecha"].apply(fecha_iso).str[:7] == ahora.strftime("%Y-%m")
         ingresos = pd.to_numeric(pagos.loc[este_mes, "monto"], errors="coerce").fillna(0).sum()
-    st.html(minis_html([("Citas hoy", len(hoy)), ("Pacientes activas", len(activas)),
+    st.html(minis_html([("Citas hoy", len(hoy)), ("Pacientes activos", len(activas)),
                         ("Ingresos del mes", f"${ingresos:,.0f}")]))
 
     izq, der = st.columns(2, gap="large")
@@ -3411,9 +3734,19 @@ def panel_nutriologa():
             st.success(aviso)
         st.subheader("Mis pacientes")
         if not pacientes.empty:
-            columnas = [c for c in ["id_paciente", "nombre", "telefono", "objetivo", "meta_peso", "activo"]
-                        if c in pacientes.columns]
-            st.dataframe(pacientes[columnas].astype(str), hide_index=True, width="stretch")
+            filas_p = []
+            for _, x in pacientes.iterrows():
+                med_p = mediciones_de(x["id_paciente"])
+                desde = med_p["fecha"].min() if not med_p.empty else pd.to_datetime(fecha_iso(x.get("fecha_alta", "")), errors="coerce")
+                filas_p.append([
+                    x["id_paciente"], x["nombre"], x.get("telefono", "") or "—", x.get("objetivo", "") or "—",
+                    f"{desde:%d/%m/%Y}" if not pd.isna(desde) else "—", len(med_p),
+                    "Sí" if str(x["activo"]).strip().upper() == "SI" else "No",
+                ])
+            st.html(tabla_html(["Código", "Nombre", "Teléfono", "Objetivo", "Desde", "Mediciones", "Con acceso"], filas_p))
+
+        with st.expander("📥 Subir pacientes con su historial (Excel)", expanded="importado" in st.session_state):
+            seccion_importar(pacientes)
 
         with st.expander("➕ Dar de alta paciente"):
             with st.form("alta", clear_on_submit=True):
@@ -3456,9 +3789,9 @@ def panel_nutriologa():
                         "acepto_aviso": "",
                     }])
                     st.session_state.aviso_panel = (
-                        f"Paciente creada: **{nombre.strip()}**. Compártele su código **{nuevo}** y su "
+                        f"Paciente en la app: **{nombre.strip()}**. Compártele su código **{nuevo}** y su "
                         "contraseña temporal; al entrar se le pedirá crear la suya. "
-                        "Ya está seleccionada en Mediciones y Menús."
+                        "Ya está en el selector de Mediciones y Menús."
                     )
                     # Dejarla seleccionada en las demás pestañas
                     for clave in ("pac_med", "pac_menu", "pac_editar", "pac_notas"):
@@ -3522,7 +3855,7 @@ def panel_nutriologa():
                     st.rerun()
 
                 st.divider()
-                if st.toggle("🗑️ Eliminar esta paciente", key=f"mostrar_borrar_{pid}"):
+                if st.toggle("🗑️ Eliminar este paciente", key=f"mostrar_borrar_{pid}"):
                     nombre_p = str(fila_p.get("nombre", pid))
                     st.error(
                         f"Se borrará **{nombre_p}** de forma **permanente**: su ficha, mediciones, "
@@ -3600,7 +3933,7 @@ def panel_nutriologa():
                 c4, c5 = st.columns(2)
                 cintura = c4.number_input("Circunferencia abdominal (cm)", min_value=0.0, step=0.5, value=None)
                 cadera = c5.number_input("Cadera (cm)", min_value=0.0, step=0.5, value=None)
-                notas = st.text_area("Notas para la paciente (ella las verá)")
+                notas = st.text_area("Notas para el paciente (las verá en su app)")
                 guardar = st.form_submit_button("Guardar medición", type="primary")
             if guardar:
                 if peso is None:
@@ -3698,9 +4031,9 @@ def panel_nutriologa():
 
                 agua_meta = meta_agua_menu(pd.DataFrame(filas)) if filas else None
                 if agua_meta:
-                    st.caption(f"💧 Meta de agua de la paciente en la app: **{ml_texto(agua_meta)}** al día")
+                    st.caption(f"💧 Meta de agua en la app del paciente: **{ml_texto(agua_meta)}** al día")
 
-                with st.expander("👀 Vista previa (como lo verá la paciente)"):
+                with st.expander("👀 Vista previa (como lo verá el paciente)"):
                     if filas:
                         st.html(menu_semana_html(pd.DataFrame(filas)))
                     else:
@@ -3730,7 +4063,7 @@ def panel_nutriologa():
                         key=f"mostrar_borrar_menu_{k_menu}",
                     ):
                         st.warning(
-                            "Se borra ese menú de forma permanente. Si la paciente tiene un menú anterior, "
+                            "Se borra ese menú de forma permanente. Si el paciente tiene un menú anterior, "
                             "volverá a ver ese."
                         )
                         if st.button("Sí, borrar este menú", type="primary", key=f"borrar_menu_{k_menu}"):
@@ -3758,21 +4091,21 @@ def panel_nutriologa():
                 if archivo:
                     fecha_mod = pd.to_datetime(archivo["modifiedTime"]).tz_convert("America/Mexico_City")
                     st.success(
-                        f"La paciente ve: **{archivo['name']}** (subido el {fecha_mod:%d/%m/%Y})"
+                        f"El paciente ve: **{archivo['name']}** (subido el {fecha_mod:%d/%m/%Y})"
                     )
                     with st.expander("Ver PDF"):
                         mostrar_pdf(archivo, f"pdf_admin_{pid}")
                 else:
-                    st.info("No encontré un PDF para esta paciente.")
+                    st.info("No encontré un PDF para este paciente.")
 
                 correo_app = st.secrets["gcp_service_account"]["client_email"]
                 with st.expander("¿Cómo subir un PDF?"):
                     st.markdown(
                         f"""1. En Canva: *Compartir → Descargar (PDF)*, o *Guardar en Google Drive*.
 2. Ponlo en tu carpeta de Drive de menús, compartida (como Lector) con: `{correo_app}`
-3. El nombre debe empezar con el **nombre completo** de la paciente
+3. El nombre debe empezar con el **nombre completo** del paciente
 (*{nombre_pac or "NOMBRE"}. 10 octubre 2026*) o con su **código** (*{pid} 10 octubre 2026*).
-4. La paciente ve siempre el más reciente."""
+4. El paciente ve siempre el más reciente."""
                     )
                 if st.button("🔄 Buscar PDFs nuevos", key=f"buscar_pdf_{pid}"):
                     listar_pdfs.clear()
