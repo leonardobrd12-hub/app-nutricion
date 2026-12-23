@@ -57,7 +57,7 @@ def hoja_svg(tam: int = 48, grosor: float = 1.6) -> str:
     """La hoja del logo como imagen (Streamlit limpia los <svg> sueltos dentro de st.html)."""
     import base64
 
-    color = "#CFE6D5" if st.session_state.get("oscuro") else "#2F4A34"
+    color = "#2F4A34"
     svg = (
         f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none" stroke="{color}" '
         f'stroke-width="{grosor}" stroke-linecap="round" stroke-linejoin="round">'
@@ -104,6 +104,7 @@ h1 {{ font-size: 2.1rem !important; }}
 h3 {{ font-size: 1.25rem !important; margin-top: .6rem; }}
 .block-container {{ max-width: 780px; padding-top: 1.8rem; padding-bottom: 4rem; }}
 header[data-testid="stHeader"] {{ visibility: hidden; }}
+:root {{ color-scheme: light !important; }}
 html {{ -webkit-text-size-adjust: 100%; }}
 button, a, label, [role="tab"], [role="radio"] {{ touch-action: manipulation; }}
 footer {{ visibility: hidden; }}
@@ -321,33 +322,33 @@ section.main, .main, [role="tabpanel"], [data-baseweb="tab-panel"] {
   [data-testid="stTabs"] [role="tab"] p { font-size:.9rem !important; white-space:nowrap; }
 }
 /* Menú de secciones de la paciente, en cápsulas (como en Sttoica) */
-.st-key-nav_pac div[role="radiogroup"][role="radiogroup"], .st-key-tarjeta_cual div[role="radiogroup"][role="radiogroup"] {
+.st-key-nav_pac div[role="radiogroup"][role="radiogroup"], .st-key-cual_tarjeta div[role="radiogroup"][role="radiogroup"] {
   display:grid !important; grid-auto-flow:column !important; grid-auto-columns:minmax(0,1fr) !important;
   gap:8px !important; width:100% !important; }
-.st-key-nav_pac div[role="radiogroup"][role="radiogroup"] label, .st-key-tarjeta_cual div[role="radiogroup"][role="radiogroup"] label {
+.st-key-nav_pac div[role="radiogroup"][role="radiogroup"] label, .st-key-cual_tarjeta div[role="radiogroup"][role="radiogroup"] label {
   background:#FFFFFF !important; border:1.5px solid #CFE0D2 !important; border-radius:999px !important;
   padding:11px 6px !important; margin:0 !important; min-width:0 !important; display:flex !important;
   justify-content:center !important; align-items:center !important; cursor:pointer !important;
   box-shadow:0 2px 8px rgba(54,89,74,.08) !important; transition:all .15s ease !important; }
-.st-key-nav_pac div[role="radiogroup"][role="radiogroup"] label:hover, .st-key-tarjeta_cual div[role="radiogroup"][role="radiogroup"] label:hover { background:#DDEFD8 !important; border-color:#9DC2A5 !important; }
-.st-key-nav_pac div[role="radiogroup"][role="radiogroup"] label div:not(:has(p)):not([data-testid="stMarkdownContainer"]), .st-key-nav_pac div[role="radiogroup"][role="radiogroup"] label span:not(:has(p)):not(p span), .st-key-nav_pac div[role="radiogroup"][role="radiogroup"] label svg, .st-key-tarjeta_cual div[role="radiogroup"][role="radiogroup"] label div:not(:has(p)):not([data-testid="stMarkdownContainer"]), .st-key-tarjeta_cual div[role="radiogroup"][role="radiogroup"] label span:not(:has(p)):not(p span), .st-key-tarjeta_cual div[role="radiogroup"][role="radiogroup"] label svg {
+.st-key-nav_pac div[role="radiogroup"][role="radiogroup"] label:hover, .st-key-cual_tarjeta div[role="radiogroup"][role="radiogroup"] label:hover { background:#DDEFD8 !important; border-color:#9DC2A5 !important; }
+.st-key-nav_pac div[role="radiogroup"][role="radiogroup"] label div:not(:has(p)):not([data-testid="stMarkdownContainer"]), .st-key-nav_pac div[role="radiogroup"][role="radiogroup"] label span:not(:has(p)):not(p span), .st-key-nav_pac div[role="radiogroup"][role="radiogroup"] label svg, .st-key-cual_tarjeta div[role="radiogroup"][role="radiogroup"] label div:not(:has(p)):not([data-testid="stMarkdownContainer"]), .st-key-cual_tarjeta div[role="radiogroup"][role="radiogroup"] label span:not(:has(p)):not(p span), .st-key-cual_tarjeta div[role="radiogroup"][role="radiogroup"] label svg {
   display:none !important; }
-.st-key-nav_pac div[role="radiogroup"][role="radiogroup"] label div[data-testid="stMarkdownContainer"], .st-key-tarjeta_cual div[role="radiogroup"][role="radiogroup"] label div[data-testid="stMarkdownContainer"] { margin:0 !important; padding:0 !important; width:100% !important; }
-.st-key-nav_pac div[role="radiogroup"][role="radiogroup"] label p, .st-key-tarjeta_cual div[role="radiogroup"][role="radiogroup"] label p {
+.st-key-nav_pac div[role="radiogroup"][role="radiogroup"] label div[data-testid="stMarkdownContainer"], .st-key-cual_tarjeta div[role="radiogroup"][role="radiogroup"] label div[data-testid="stMarkdownContainer"] { margin:0 !important; padding:0 !important; width:100% !important; }
+.st-key-nav_pac div[role="radiogroup"][role="radiogroup"] label p, .st-key-cual_tarjeta div[role="radiogroup"][role="radiogroup"] label p {
   color:#1F5B3A !important; font-weight:600 !important; font-size:.98rem !important; line-height:1.2 !important;
   margin:0 !important; text-align:center !important; white-space:nowrap !important; }
-.st-key-nav_pac div[role="radiogroup"][role="radiogroup"] label:has(input:checked), .st-key-nav_pac div[role="radiogroup"][role="radiogroup"] label[aria-checked="true"], .st-key-tarjeta_cual div[role="radiogroup"][role="radiogroup"] label:has(input:checked), .st-key-tarjeta_cual div[role="radiogroup"][role="radiogroup"] label[aria-checked="true"] {
+.st-key-nav_pac div[role="radiogroup"][role="radiogroup"] label:has(input:checked), .st-key-nav_pac div[role="radiogroup"][role="radiogroup"] label[aria-checked="true"], .st-key-cual_tarjeta div[role="radiogroup"][role="radiogroup"] label:has(input:checked), .st-key-cual_tarjeta div[role="radiogroup"][role="radiogroup"] label[aria-checked="true"] {
   background:#1F6B3E !important; border-color:#1F6B3E !important; box-shadow:0 4px 12px rgba(54,89,74,.25) !important; }
-.st-key-nav_pac div[role="radiogroup"][role="radiogroup"] label:has(input:checked) p, .st-key-nav_pac div[role="radiogroup"][role="radiogroup"] label[aria-checked="true"] p, .st-key-tarjeta_cual div[role="radiogroup"][role="radiogroup"] label:has(input:checked) p, .st-key-tarjeta_cual div[role="radiogroup"][role="radiogroup"] label[aria-checked="true"] p { color:#FFFFFF !important; }
-.st-key-nav_pac label:has(input:focus-visible), .st-key-tarjeta_cual label:has(input:focus-visible) {
+.st-key-nav_pac div[role="radiogroup"][role="radiogroup"] label:has(input:checked) p, .st-key-nav_pac div[role="radiogroup"][role="radiogroup"] label[aria-checked="true"] p, .st-key-cual_tarjeta div[role="radiogroup"][role="radiogroup"] label:has(input:checked) p, .st-key-cual_tarjeta div[role="radiogroup"][role="radiogroup"] label[aria-checked="true"] p { color:#FFFFFF !important; }
+.st-key-nav_pac label:has(input:focus-visible), .st-key-cual_tarjeta label:has(input:focus-visible) {
   outline:3px solid #7FA88A !important; outline-offset:2px; }
 @media (max-width: 640px) {
-  .st-key-nav_pac div[role="radiogroup"][role="radiogroup"], .st-key-tarjeta_cual div[role="radiogroup"][role="radiogroup"] { gap:5px !important; }
-  .st-key-nav_pac div[role="radiogroup"][role="radiogroup"] label, .st-key-tarjeta_cual div[role="radiogroup"][role="radiogroup"] label { padding:10px 2px !important; }
-  .st-key-nav_pac div[role="radiogroup"][role="radiogroup"] label p, .st-key-tarjeta_cual div[role="radiogroup"][role="radiogroup"] label p { font-size:.78rem !important; }
+  .st-key-nav_pac div[role="radiogroup"][role="radiogroup"], .st-key-cual_tarjeta div[role="radiogroup"][role="radiogroup"] { gap:5px !important; }
+  .st-key-nav_pac div[role="radiogroup"][role="radiogroup"] label, .st-key-cual_tarjeta div[role="radiogroup"][role="radiogroup"] label { padding:10px 2px !important; }
+  .st-key-nav_pac div[role="radiogroup"][role="radiogroup"] label p, .st-key-cual_tarjeta div[role="radiogroup"][role="radiogroup"] label p { font-size:.78rem !important; }
 }
 /* Los íconos van arriba del nombre */
-.st-key-nav_pac p span { font-size:1.35rem !important; width:1em; overflow:hidden; display:inline-block; vertical-align:-.3em; margin-right:5px; }
+.st-key-nav_pac p span { font-size:1.35rem !important; width:1em; overflow:hidden; display:inline-block; vertical-align:middle !important; line-height:1 !important; margin-right:5px; }
 @media (max-width: 640px) {
   /* Barra flotante abajo. Va a 56px de la orilla para que no la tape el botón rojo de Streamlit */
   .st-key-nav_pac { position:fixed !important; left:10px; right:10px; bottom:56px; z-index:980; width:auto !important;
@@ -449,201 +450,21 @@ input:-webkit-autofill, input:-webkit-autofill:hover, input:-webkit-autofill:foc
   background-color:#FFFFFF !important; border-color:#C9DCC6 !important; border-radius:14px !important; overflow:hidden; }
 [data-testid$="RootElement"] input, [data-testid$="RootElement"] textarea, [data-testid="stNumberInputContainer"] input {
   background-color:transparent !important; font-family:'Fredoka', sans-serif !important; }
+[data-testid="stSelectbox"] [role="group"], [data-testid="stMultiSelect"] [role="group"], [data-testid="stDateInput"] [role="group"] {
+  background-color:#FFFFFF !important; border-color:#C9DCC6 !important; border-radius:14px !important; }
+[data-testid="stButtonGroup"] button { background:#FFFFFF; border-color:#C9DCC6 !important; }
+[data-testid="stButtonGroup"] button p { color:#1F5B3A !important; }
+[data-testid="stRadioOption"]:not(:has(input:checked)) > div > div:first-child { background-color:#FFFFFF !important; }
+[data-testid="stRadioOption"]:has(input:checked) > div > div:first-child { background-color:#1F6B3E !important; }
+/* Nombre del platillo alineado con el resto de la tarjeta */
+[class*="st-key-tarjeta_"] .t-body .m-tit { text-align:left !important; font-size:.95rem !important; margin:2px 0 !important; }
+[data-testid="stVegaLiteChart"] { padding:10px 0 !important; overflow:hidden !important; }
+.minis em { display:inline-block; font-style:normal; font-size:.82rem; color:#1D3327; margin-top:3px; }
 /* Línea que Streamlit dibuja debajo de las pestañas */
 [data-testid="stTabs"] .react-aria-SelectionIndicator { display:none !important; }
 [data-testid="stTabs"] [role="tablist"]::after { display:none !important; }
 </style>""".replace("bottom:56px;", f"bottom:{SEPARACION_BARRA}px;")
 st.html(CSS_EXTRA)
-
-# ---------------------------------------------------------------- Modo oscuro
-CSS_OSCURO = """<style>
-.stApp { background:#1B2420 !important; color:#E4ECE6 !important; }
-.stApp p, .stApp label, .stApp li, [data-testid="stMarkdownContainer"],
-[data-testid="stWidgetLabel"] p { color:#E4ECE6 !important; }
-[data-testid="stCaptionContainer"], .stApp small { color:#9FB3A6 !important; }
-h1, h2, h3 { color:#BFE3CB !important; }
-[data-baseweb="tab-list"] { background:#26332C !important; }
-button[data-baseweb="tab"] p { color:#C9D9CE !important; }
-button[data-baseweb="tab"][aria-selected="true"] { background:#35463C !important; box-shadow:none !important; }
-button[data-baseweb="tab"][aria-selected="true"] p { color:#FFFFFF !important; }
-.stButton > button, .stDownloadButton > button, [data-testid="stFormSubmitButton"] > button,
-[data-testid="stLinkButton"] a, [data-testid="stBaseButton-segmented_control"] {
-  background:#26332C !important; color:#E4ECE6 !important; border-color:#3D5045 !important; }
-.stButton > button:hover, .stDownloadButton > button:hover { background:#2F4037 !important; }
-button[kind="primary"], button[kind="primaryFormSubmit"] {
-  background:#6FA07E !important; border-color:#6FA07E !important; color:#10251A !important; }
-[data-baseweb="input"], [data-baseweb="input"] > div, [data-baseweb="textarea"], [data-baseweb="base-input"],
-[data-baseweb="select"] > div, [data-testid="stTextArea"] div, [data-testid="stNumberInput"] div,
-[data-testid="stDateInput"] div { background-color:#26332C !important; border-color:#3D5045 !important; }
-input, textarea { color:#E4ECE6 !important; -webkit-text-fill-color:#E4ECE6 !important;
-  background-color:#26332C !important; }
-[data-baseweb="select"] span, [data-baseweb="select"] div { color:#E4ECE6 !important; }
-[data-baseweb="popover"] ul, [data-baseweb="popover"] li, [role="listbox"] {
-  background:#26332C !important; color:#E4ECE6 !important; }
-[data-baseweb="popover"] li:hover { background:#35463C !important; }
-[data-testid="stForm"], [data-testid="stMetric"], [data-testid="stExpander"] details,
-[data-testid="stVegaLiteChart"], .stVegaLiteChart, [data-testid="stVerticalBlockBorderWrapper"] {
-  background:#222D27 !important; border-color:#3D5045 !important; box-shadow:none !important; }
-[data-testid="stExpander"] summary:hover { background:#2A3830 !important; }
-[data-testid="stMetricValue"] { color:#BFE3CB !important; }
-[data-testid="stMetricLabel"] p { color:#8FC29F !important; }
-.saludo { background:linear-gradient(135deg,#222D27 0%,#2C3D33 100%) !important; border-color:#3D5045 !important; }
-.saludo .s-hola { color:#BFE3CB !important; }
-.saludo .s-sub, .hero p { color:#9FB3A6 !important; }
-.hero .logo { background:#2C3D33 !important; box-shadow:0 0 0 8px #26332C !important; }
-.chip { background:#26332C !important; border-color:#3D5045 !important; color:#CFE3D5 !important; }
-.vacio, .agua, .logros, .meta-card, .instalar, [class*="st-key-tarjeta_"], .card-menu,
-.menu-wrap, table.menu, .score {
-  background:#222D27 !important; border-color:#3D5045 !important; color:#E4ECE6 !important; box-shadow:none !important; }
-[class*="st-key-tarjeta_ok_"] { background:#25392D !important; border-left-color:#6FA07E !important; }
-.score { background:linear-gradient(135deg,#222D27 0%,#2C3D33 100%) !important; }
-.score .s-num, .t-body .m-tit, .m-tit, .meta-card b, .instalar .i-tit, .logros .l-top { color:#BFE3CB !important; }
-.score .barra { background-color:#2F3D35 !important; }
-.t-com, .card-menu .c-com, .score .s-msg, .agua .a-msg { color:#8FC29F !important; }
-.t-body, .agua .a-top, .instalar, .instalar .i-sub { color:#E4ECE6 !important; }
-.t-com .kc, .instalar .btn, .insignia { background:#2C3D33 !important; color:#CFE3D5 !important; }
-.insignia .i-txt { color:#CFE3D5 !important; }
-.insignia.bloqueada { background:#26302B !important; }
-.m-sep, .t-body .m-sep { border-color:#3D5045 !important; }
-table.menu th, .dia-head, .g-head { background:#3F6A50 !important; color:#FFFFFF !important; }
-table.menu td { border-color:#3D5045 !important; color:#E4ECE6 !important; background:#222D27; }
-table.menu td.comida, .g-comida { background:#2C3D33 !important; color:#BFE3CB !important; }
-table.menu tr.indic td, .card-menu.indic { background:#2E2A22 !important; }
-.alerta { background:#3A3222 !important; border-color:#5A4B2E !important; color:#F2E6CC !important; }
-.marca, .marca-h { color:#CFE6D5 !important; }
-.hero-sub { color:#9FB3A6 !important; }
-/* Encabezados de los desplegables (al abrirse se ponían claros) */
-[data-testid="stExpander"] summary, [data-testid="stExpander"] details[open] > summary,
-[data-testid="stExpanderDetails"] { background:#26332C !important; color:#E4ECE6 !important; }
-[data-testid="stExpander"] summary p, [data-testid="stExpander"] summary span,
-[data-testid="stExpander"] summary svg { color:#E4ECE6 !important; fill:#E4ECE6 !important; }
-[data-testid="stExpanderDetails"] { background:#222D27 !important; }
-/* Selectores, fechas, contraseñas y cuadros de texto */
-[data-baseweb="select"] div, [data-testid="stMultiSelect"] div[data-baseweb="select"] > div,
-[data-testid="stSelectbox"] div[data-baseweb="select"] > div { background-color:#26332C !important; }
-[data-baseweb="tag"], [data-baseweb="tag"] div, [data-baseweb="tag"] span {
-  background-color:#5E8B6C !important; color:#FFFFFF !important; }
-[data-testid="stTextInput"] button, [data-testid="stNumberInput"] button,
-[data-testid="stDateInput"] button { background:#26332C !important; color:#E4ECE6 !important; }
-[data-testid="stDateInput"] input, [data-testid="stNumberInput"] input, [data-testid="stTextInput"] input {
-  color:#E4ECE6 !important; -webkit-text-fill-color:#E4ECE6 !important; opacity:1 !important; }
-input::placeholder, textarea::placeholder { color:#7F9487 !important; -webkit-text-fill-color:#7F9487 !important; }
-[data-testid="stTextArea"] textarea, [data-testid="stTextArea"] [data-baseweb="textarea"],
-[data-testid="stTextArea"] [data-baseweb="base-input"] { background-color:#26332C !important;
-  color:#E4ECE6 !important; -webkit-text-fill-color:#E4ECE6 !important; }
-[data-testid="stWidgetLabel"], [data-testid="stWidgetLabel"] div { background:transparent !important; }
-/* Calendario y menús desplegables */
-[data-baseweb="calendar"], [data-baseweb="calendar"] div, [data-baseweb="datepicker"] {
-  background-color:#26332C !important; color:#E4ECE6 !important; }
-[data-baseweb="calendar"] [aria-selected="true"] div { background-color:#5E8B6C !important; }
-[data-baseweb="menu"], [data-baseweb="menu"] li { background:#26332C !important; color:#E4ECE6 !important; }
-/* Casillas y radios */
-[data-testid="stCheckbox"] label span, [data-baseweb="radio"] div { border-color:#6FA07E !important; }
-/* Avisos de Streamlit */
-[data-testid="stAlert"] * { color:#E4ECE6 !important; }
-/* Fondo general (también detrás de la barra del celular) */
-html, body { background:#1B2420 !important; }
-header[data-testid="stHeader"] { background:transparent !important; }
-/* Botones Por día / Semana / Súper */
-[data-testid="stButtonGroup"] button, [data-testid*="segmented_control"] {
-  background:#26332C !important; border-color:#3D5045 !important; }
-[data-testid="stButtonGroup"] button p, [data-testid="stButtonGroup"] button div,
-[data-testid="stButtonGroup"] button span { color:#E4ECE6 !important; }
-[data-testid="stButtonGroup"] button[kind$="Active"], [data-testid*="segmented_controlActive"],
-[data-testid="stButtonGroup"] button[aria-checked="true"], [data-testid="stButtonGroup"] button[aria-pressed="true"] {
-  background:#5E8B6C !important; border-color:#6FA07E !important; }
-[data-testid="stButtonGroup"] button[kind$="Active"] p, [data-testid*="segmented_controlActive"] p {
-  color:#FFFFFF !important; }
-/* Selectores: caja completa, flecha y lista de opciones */
-[data-testid="stSelectbox"] div, [data-testid="stMultiSelect"] div {
-  background-color:#26332C !important; color:#E4ECE6 !important; }
-[data-testid="stTextInput"] div, [data-testid="stTextInput"] button {
-  background-color:#26332C !important; color:#E4ECE6 !important; }
-[data-testid="stTextInput"] svg { fill:#E4ECE6 !important; color:#E4ECE6 !important; }
-[data-testid="stTextInput"] [data-testid="stWidgetLabel"], [data-testid="stTextInput"] [data-testid="stWidgetLabel"] div,
-[data-testid="stSelectbox"] [data-testid="stWidgetLabel"], [data-testid="stSelectbox"] [data-testid="stWidgetLabel"] div,
-[data-testid="stMultiSelect"] [data-testid="stWidgetLabel"], [data-testid="stMultiSelect"] [data-testid="stWidgetLabel"] div {
-  background-color:transparent !important; }
-[data-testid="stSelectbox"] svg, [data-testid="stMultiSelect"] svg { fill:#E4ECE6 !important; color:#E4ECE6 !important; }
-[data-testid="stMultiSelect"] [data-baseweb="tag"], [data-testid="stMultiSelect"] [data-baseweb="tag"] * {
-  background-color:#5E8B6C !important; color:#FFFFFF !important; }
-[data-baseweb="popover"], [data-baseweb="popover"] > div, [data-baseweb="popover"] ul,
-[data-baseweb="popover"] li, [role="listbox"], [role="option"] {
-  background-color:#26332C !important; }
-[data-baseweb="popover"] li, [data-baseweb="popover"] li *, [role="option"], [role="option"] * {
-  color:#E4ECE6 !important; -webkit-text-fill-color:#E4ECE6 !important; opacity:1 !important; }
-[data-baseweb="popover"] li[aria-selected="true"], [role="option"][aria-selected="true"],
-[data-baseweb="popover"] li:hover, [role="option"]:hover { background-color:#3A5245 !important; }
-/* Mensajes flotantes (cita agendada, cancelada, etc.) */
-[data-testid="stToast"], [data-testid="stToastContainer"] > div {
-  background:#2C3D33 !important; border:1px solid #3D5045 !important; }
-[data-testid="stToast"] *, [data-testid="stToastContainer"] * { color:#E4ECE6 !important; }
-/* Radios */
-[data-testid="stRadio"] label p { color:#E4ECE6 !important; }
-[data-testid="stTabs"] [role="tab"] { background:#26332C !important; border-color:#3D5045 !important; box-shadow:none !important; }
-[data-testid="stTabs"] [role="tab"] p { color:#DCEBE0 !important; }
-[data-testid="stTabs"] [role="tab"]:hover { background:#2F4037 !important; }
-[data-testid="stTabs"] [role="tab"][aria-selected="true"] { background:#6FA07E !important; border-color:#6FA07E !important; }
-[data-testid="stTabs"] [role="tab"][aria-selected="true"] p { color:#10251A !important; }
-[data-testid="stTabs"] [role="tablist"] { background:transparent !important; }
-[class*="st-key-selpac_"] { background:#222D27 !important; border-color:#3D5045 !important;
-  border-left-color:#6FA07E !important; box-shadow:0 6px 18px rgba(0,0,0,.35) !important; }
-[class*="st-key-selpac_"] [data-testid="stWidgetLabel"] p { color:#BFE3CB !important; }
-.chip-pac { background:#6FA07E !important; color:#10251A !important; }
-.st-key-nav_pac div[role="radiogroup"][role="radiogroup"] label, .st-key-tarjeta_cual div[role="radiogroup"][role="radiogroup"] label { background:#26332C !important; border-color:#3D5045 !important; box-shadow:none !important; }
-.st-key-nav_pac div[role="radiogroup"][role="radiogroup"] label:hover, .st-key-tarjeta_cual div[role="radiogroup"][role="radiogroup"] label:hover { background:#2F4037 !important; }
-.st-key-nav_pac div[role="radiogroup"][role="radiogroup"] label p, .st-key-tarjeta_cual div[role="radiogroup"][role="radiogroup"] label p { color:#DCEBE0 !important; }
-.st-key-nav_pac div[role="radiogroup"][role="radiogroup"] label:has(input:checked), .st-key-nav_pac div[role="radiogroup"][role="radiogroup"] label[aria-checked="true"], .st-key-tarjeta_cual div[role="radiogroup"][role="radiogroup"] label:has(input:checked), .st-key-tarjeta_cual div[role="radiogroup"][role="radiogroup"] label[aria-checked="true"] { background:#6FA07E !important; border-color:#6FA07E !important; }
-.st-key-nav_pac div[role="radiogroup"][role="radiogroup"] label:has(input:checked) p, .st-key-nav_pac div[role="radiogroup"][role="radiogroup"] label[aria-checked="true"] p, .st-key-tarjeta_cual div[role="radiogroup"][role="radiogroup"] label:has(input:checked) p, .st-key-tarjeta_cual div[role="radiogroup"][role="radiogroup"] label[aria-checked="true"] p { color:#10251A !important; }
-.cabeza .c-marca, .titular, .cuadro-n, .cuadro-t, .nivel, .t-cab .t-nom, [class*="st-key-tarjeta_"] .t-body, .plato .p-item.hecha { color:#E4ECE6 !important; }
-.plato .p-item { color:#9FB3A6; }
-.st-key-cuadro_agua { background:#1D3644 !important; } .st-key-cuadro_cita { background:#3A3420 !important; }
-.st-key-cuadro_agua .st-key-menos_agua button { color:#CFE6F2 !important; }
-.st-key-cuadro_cita .stButton > button { background:#FFD65C !important; border-color:#FFD65C !important; color:#1D3327 !important; }
-.nivel { background:#2C4434 !important; }
-[class*="st-key-tarjeta_"][class*="st-key-tarjeta_"] { background:#26332C !important; }
-[class*="st-key-tarjeta_ok_"][class*="st-key-tarjeta_ok_"] .stButton > button { color:#E4ECE6 !important; border-color:#4A6153 !important; }
-.stButton button[kind="primary"] p, [data-testid="stFormSubmitButton"] button p { color:#10251A !important; }
-[class*="st-key-tarjeta_"] .stButton button[kind="primary"] p { color:#FFFFFF !important; }
-@media (max-width: 640px) {
-  .st-key-nav_pac { background:#222D27 !important; border-color:#3D5045 !important; }
-  .st-key-nav_pac div[role="radiogroup"][role="radiogroup"] label p { color:#C9D9CE !important; }
-  .st-key-nav_pac div[role="radiogroup"][role="radiogroup"] label:has(input:checked) p { color:#10251A !important; }
-  .st-key-nav_pac div[role="radiogroup"][role="radiogroup"] label:has(input:checked) { background:#6FA07E !important; }
-}
-.caja, .minis > div, .medalla { background:#222D27 !important; border-color:#3D5045 !important; color:#E4ECE6 !important; }
-.medalla.falta { background:transparent !important; }
-.fila-n b, .minis b, .medalla b { color:#CFE3D5 !important; }
-.suave, .minis span { color:#9FB3A6 !important; }
-.barrita { background:#35463C !important; }
-.barrita div { background:#6FA07E !important; }
-input:-webkit-autofill, input:-webkit-autofill:hover, input:-webkit-autofill:focus, textarea:-webkit-autofill {
-  -webkit-box-shadow:0 0 0 1000px #26332C inset !important; box-shadow:0 0 0 1000px #26332C inset !important;
-  -webkit-text-fill-color:#E4ECE6 !important; caret-color:#E4ECE6 !important; }
-[data-testid$="RootElement"], [data-testid="stNumberInputContainer"] {
-  background-color:#26332C !important; border-color:#3D5045 !important; }
-</style>"""
-
-
-def es_oscuro() -> bool:
-    return bool(st.session_state.get("oscuro"))
-
-
-def _sincronizar_tema():
-    if st.session_state.get("oscuro"):
-        st.query_params["tema"] = "oscuro"
-    elif "tema" in st.query_params:
-        del st.query_params["tema"]
-
-
-def interruptor_tema(clave: str):
-    st.toggle("🌙 Modo oscuro" if clave == "paciente" else "🌙", key="oscuro", on_change=_sincronizar_tema, help="Modo oscuro")
-
-
-if "oscuro" not in st.session_state:
-    st.session_state.oscuro = st.query_params.get("tema") == "oscuro"
-if st.session_state.oscuro:
-    st.html(CSS_OSCURO)
 
 SCOPES = [
     "https://www.googleapis.com/auth/spreadsheets",
@@ -1020,7 +841,6 @@ def grafica_metrica(med: pd.DataFrame, nombre: str, columna: str, meta=None):
         etiquetas.append(e if vistas[e] == 1 else f"{e} ({vistas[e]})")
     d["consulta"] = etiquetas
     orden = list(d["consulta"])
-    oscuro = es_oscuro()
     base = alt.Chart(d).encode(
         x=alt.X("consulta:O", sort=orden, title=None,
                 axis=alt.Axis(labelAngle=-35 if len(orden) > 6 else 0, labelOverlap=False)),
@@ -1030,12 +850,12 @@ def grafica_metrica(med: pd.DataFrame, nombre: str, columna: str, meta=None):
             alt.Tooltip(f"{columna}:Q", title=nombre, format=".1f"),
         ],
     )
-    color = "#6FB583" if oscuro else VERDE
+    color = VERDE
     linea = base.mark_line(color=color, strokeWidth=3)
-    puntos = base.mark_circle(size=95, color=color, stroke="#1B2420" if oscuro else "#fff",
+    puntos = base.mark_circle(size=95, color=color, stroke="#fff",
                               strokeWidth=2, opacity=1)
     valores = base.mark_text(dy=-14, fontSize=11, fontWeight="bold", font="Fredoka",
-                             color="#CFE6D5" if oscuro else "#36594A").encode(
+                             color="#36594A").encode(
         text=alt.Text(f"{columna}:Q", format=".1f"))
     capas = linea + puntos + valores
     if meta is not None:
@@ -1045,11 +865,11 @@ def grafica_metrica(med: pd.DataFrame, nombre: str, columna: str, meta=None):
         ).encode(y="meta:Q", tooltip=[alt.Tooltip("meta:Q", title="Meta")])
         capas = capas + regla
     return (
-        capas.properties(height=210, background="transparent")
+        capas.properties(height=210, background="transparent", padding={"left": 10, "right": 16, "top": 5, "bottom": 5})
         .configure_view(strokeWidth=0)
         .configure_axis(
-            labelColor="#9FB3A6" if oscuro else "#6b7a70", labelFont="Fredoka", labelFontSize=12,
-            gridColor="#2E3A33" if oscuro else "#E8EFE8", domain=False, ticks=False,
+            labelColor="#6b7a70", labelFont="Fredoka", labelFontSize=12,
+            gridColor="#E8EFE8", domain=False, ticks=False,
         )
     )
 
@@ -1070,7 +890,7 @@ def graficas_apiladas(med: pd.DataFrame, meta=None):
             dif = fin - ini
             signo = "−" if dif < 0 else "+"
             txt = (f"{ini:.1f}{uni} → {fin:.1f}{uni} "
-                   f'<span style="color:{"#8FC29F" if es_oscuro() else VERDE};font-weight:600">({signo}{abs(dif):.1f}{uni})</span>')
+                   f'<span style="color:{VERDE};font-weight:600">({signo}{abs(dif):.1f}{uni})</span>')
         else:
             txt = f"{fin:.1f}{uni}"
         st.html(f'<div style="font-size:15.5px;margin:18px 0 0 2px">'
@@ -1185,7 +1005,7 @@ CSS_MENU = """<style>
 .menu-wrap{overflow-x:auto;border:1px solid #DCE6D8;border-radius:16px;box-shadow:0 2px 12px rgba(54,89,74,.06)}
 table.menu{border-collapse:collapse;width:100%;min-width:950px;table-layout:fixed;background:#fff;color:#33433A;
   font-family:'Fredoka', sans-serif;font-size:13px;line-height:1.35}
-table.menu th{background:#6F9A7C;color:#fff;font-weight:400;padding:9px 6px;letter-spacing:.5px}
+table.menu th{background:#1F6B3E;color:#fff;font-weight:400;padding:9px 6px;letter-spacing:.5px}
 table.menu td{border:1px solid #DCE6D8;padding:8px 9px;vertical-align:middle}
 table.menu td.comida{background:#E5EFE2;color:#5E8B6C;font-weight:600;text-align:center;
   text-transform:uppercase;width:92px}
@@ -1200,7 +1020,9 @@ table.menu tr.indic td{background:#F6F0E1}
 .card-menu .c-com{font-size:12px;font-weight:600;color:#5E8B6C;letter-spacing:1px;
   text-transform:uppercase;margin-bottom:4px;opacity:.8}
 .card-menu .m-tit{text-align:left;font-size:16px;margin-bottom:4px}
-.card-menu.indic{background:#F6F0E1}
+.card-menu.indic{background:#FFF7DC}
+table.menu td.comida,table.menu th:first-child{position:sticky;left:0;z-index:1}
+@media (max-width:640px){table.menu td.junta,table.menu td.junta .m-tit{text-align:left}}
 </style>"""
 
 
@@ -1328,14 +1150,6 @@ textarea { font-size:13.5px !important; line-height:1.4 !important; }
 }
 </style>"""
 
-CSS_CUADRICULA_OSCURO = CSS_CUADRICULA.replace(
-    "background-color:#F8F3E6 !important; color:#33433A !important;\n  -webkit-text-fill-color:#33433A !important;",
-    "background-color:#26332C !important; color:#E4ECE6 !important;\n  -webkit-text-fill-color:#E4ECE6 !important;",
-).replace(
-    ".g-comida { background:#E5EFE2; color:#36594A;", ".g-comida { background:#2C3D33; color:#BFE3CB;"
-).replace(".g-head { background:#6F9A7C;", ".g-head { background:#3F6A50;")
-
-
 def texto_de(items: pd.DataFrame) -> str:
     """Convierte filas guardadas al texto que se edita en la cuadrícula."""
     bloques = []
@@ -1369,7 +1183,7 @@ def vaciar_cuadros(k: str):
 
 def capturar_semana(actual: pd.DataFrame, tiempos: list[str], k: str) -> list[dict]:
     """Dibuja la semana como en Canva y devuelve las filas a guardar."""
-    st.html(CSS_CUADRICULA_OSCURO if es_oscuro() else CSS_CUADRICULA)
+    st.html(CSS_CUADRICULA)
     anchos = [1.1] + [1] * 7
     filas = []
 
@@ -1596,41 +1410,194 @@ def comidas_del_dia(m: pd.DataFrame, dia: str) -> list[str]:
 
 
 # ---------------------------------------------------------------- Lista del súper
-_CANT = r"(?:\d+/\d+|\d+(?:[.,]\d+)?(?:\s*-\s*\d+)?|[½⅓¼¾]|(?:medi[oa]|un[oa]?)(?=\s))"
-_UNID = (
-    r"(?:gr|grs|g|kg|ml|lt|l|litros?|tazas?|cucharadas?|cucharaditas?|cdas?|cdtas?|"
-    r"rebanadas?|rebs?|reb|piezas?|pzas?|pz|latas?|filetes?|scoops?|sobres?|vasos?|"
-    r"porciones?|puños?|tiras?|rodajas?|bolsitas?)\b\.?"
-)
-_PATRON_CANT = re.compile(rf"^\s*(?:{_CANT})?\s*(?:{_UNID})?\s*(?:de\s+)?", re.IGNORECASE)
+# (sección, nombre en la lista, cómo puede venir escrito en el menú, sin acentos). Para agregar un
+# ingrediente, copia un renglón. Si dos coinciden, gana el más largo ("queso panela", no "queso").
+INGREDIENTES = [
+    ("Carnes y pescado", "Pechuga de pollo", r"pechugas?(?: grandes?)?(?: de pollo)?(?! de pav)|pollo"),
+    ("Carnes y pescado", "Pechuga de pavo", r"pechugas? de pavo"),
+    ("Carnes y pescado", "Carne molida", r"(?:carne )?molida(?: de res)?"),
+    ("Carnes y pescado", "Arrachera", r"(?:carne )?(?:de )?arrachera(?: de res)?"),
+    ("Carnes y pescado", "Bistec", r"bistec(?:es)?(?: de res)?"),
+    ("Carnes y pescado", "Carne asada", r"carne asada"),
+    ("Carnes y pescado", "Carne de cerdo", r"(?:carne|lomo|chuletas?) de (?:cerdo|puerco)|chuletas?"),
+    ("Carnes y pescado", "Carne de res", r"(?:carne|falda|filete) de res|carne|\bres\b"),
+    ("Carnes y pescado", "Barbacoa", r"barbacoa"),
+    ("Carnes y pescado", "Atún", r"atun(?:es)?"),
+    ("Carnes y pescado", "Salmón", r"salmon"),
+    ("Carnes y pescado", "Camarón", r"camaron(?:es)?"),
+    ("Carnes y pescado", "Pescado", r"(?:filetes? de )?(?:pescado|tilapia)"),
+    ("Huevo, lácteos y embutidos", "Claras de huevo", r"claras?(?: de huevo)?"),
+    ("Huevo, lácteos y embutidos", "Huevo", r"huevos?"),
+    ("Huevo, lácteos y embutidos", "Jamón de pavo", r"jamon(?: de (?:pechuga de )?pavo)?"),
+    ("Huevo, lácteos y embutidos", "Salchicha de pavo", r"salchichas?(?: de pavo)?"),
+    ("Huevo, lácteos y embutidos", "Queso panela", r"(?:queso )?panela"),
+    ("Huevo, lácteos y embutidos", "Queso cottage", r"(?:queso )?cottage"),
+    ("Huevo, lácteos y embutidos", "Queso Oaxaca", r"(?:queso )?oaxaca"),
+    ("Huevo, lácteos y embutidos", "Queso crema", r"queso crema"),
+    ("Huevo, lácteos y embutidos", "Queso", r"quesos?"),
+    ("Huevo, lácteos y embutidos", "Yogurt griego", r"yogh?urt? griego"),
+    ("Huevo, lácteos y embutidos", "Yogurt", r"yogh?urt?"),
+    ("Huevo, lácteos y embutidos", "Leche de almendras", r"leche de almendras?"),
+    ("Huevo, lácteos y embutidos", "Leche", r"leche(?: (?:light|deslactosada|descremada))*"),
+    ("Huevo, lácteos y embutidos", "Crema", r"\bcrema\b(?! de)"),
+    ("Tortillas, pan y cereales", "Tortillas de maíz", r"tortillas? de maiz"),
+    ("Tortillas, pan y cereales", "Tortillas de harina", r"tortillas? de harina(?: integral)?"),
+    ("Tortillas, pan y cereales", "Tortillas de nopal", r"tortillas? de nopal"),
+    ("Tortillas, pan y cereales", "Tortillas", r"tortillas?"),
+    ("Tortillas, pan y cereales", "Tostadas horneadas", r"tostadas?(?: horneadas?)?(?: de maiz)?"),
+    ("Tortillas, pan y cereales", "Bolillo", r"bolillos?"),
+    ("Tortillas, pan y cereales", "Pan integral", r"pan(?: de caja)?(?: integral| tostado)*"),
+    ("Tortillas, pan y cereales", "Avena", r"avena"),
+    ("Tortillas, pan y cereales", "Granola", r"granola"),
+    ("Tortillas, pan y cereales", "Cereal", r"cereal(?:es)?"),
+    ("Tortillas, pan y cereales", "Galletas de arroz", r"galletas? de arroz|tortitas? de arroz"),
+    ("Tortillas, pan y cereales", "Galletas marías", r"galletas? marias?"),
+    ("Tortillas, pan y cereales", "Galletas saladas", r"galletas?(?: saladas?)?"),
+    ("Tortillas, pan y cereales", "Arroz", r"arroz(?: integral)?"),
+    ("Tortillas, pan y cereales", "Pasta", r"pasta|espagueti|spaghetti"),
+    ("Tortillas, pan y cereales", "Quinoa", r"quinoa|quinua"),
+    ("Frutas y verduras", "Pico de gallo (tomate, cebolla, chile y cilantro)", r"pico de gallo"),
+    ("Frutas y verduras", "Tomate", r"(?:salsa|pure) de tomate(?: natural)?|(?:ji)?tomates?(?: cherry)?"),
+    ("Frutas y verduras", "Cebolla", r"cebollas?(?: morada)?"),
+    ("Frutas y verduras", "Papa", r"papas?"), ("Frutas y verduras", "Camote", r"camotes?"),
+    ("Frutas y verduras", "Lechuga", r"lechugas?"), ("Frutas y verduras", "Espinaca", r"espinacas?"),
+    ("Frutas y verduras", "Pepino", r"pepinos?"), ("Frutas y verduras", "Aguacate", r"aguacates?|guacamole"),
+    ("Frutas y verduras", "Zanahoria", r"zanahorias?"), ("Frutas y verduras", "Calabacita", r"calabacitas?|calabaza"),
+    ("Frutas y verduras", "Brócoli", r"brocoli"), ("Frutas y verduras", "Coliflor", r"coliflor"),
+    ("Frutas y verduras", "Champiñones", r"champinon(?:es)?"), ("Frutas y verduras", "Nopales", r"nopal(?:es|itos)?"),
+    ("Frutas y verduras", "Ejotes", r"ejotes?"), ("Frutas y verduras", "Elote", r"elotes?"),
+    ("Frutas y verduras", "Pimiento", r"pimient(?:os?|on|ones)"), ("Frutas y verduras", "Chayote", r"chayotes?"),
+    ("Frutas y verduras", "Repollo", r"repollo|\bcol\b"), ("Frutas y verduras", "Apio", r"apio"),
+    ("Frutas y verduras", "Cilantro", r"cilantro"), ("Frutas y verduras", "Ajo", r"\bajos?\b"),
+    ("Frutas y verduras", "Chile", r"chiles?|jalapenos?"), ("Frutas y verduras", "Betabel", r"betabel"),
+    ("Frutas y verduras", "Jícama", r"jicamas?"), ("Frutas y verduras", "Limón", r"limon(?:es)?"),
+    ("Frutas y verduras", "Manzana", r"manzanas?"), ("Frutas y verduras", "Uvas", r"uvas?"),
+    ("Frutas y verduras", "Naranja", r"naranjas?"), ("Frutas y verduras", "Mandarina", r"mandarinas?"),
+    ("Frutas y verduras", "Melón", r"melon(?:es)?"), ("Frutas y verduras", "Sandía", r"sandias?"),
+    ("Frutas y verduras", "Papaya", r"papayas?"), ("Frutas y verduras", "Piña", r"\bpinas?\b"),
+    ("Frutas y verduras", "Plátano", r"platanos?"), ("Frutas y verduras", "Fresas", r"fresas?"),
+    ("Frutas y verduras", "Moras", r"moras? azul(?:es)?|arandanos?|blueberries|zarzamoras?|frambuesas?|moras?|berries"),
+    ("Frutas y verduras", "Pera", r"\bperas?\b"), ("Frutas y verduras", "Durazno", r"duraznos?"),
+    ("Frutas y verduras", "Mango", r"mangos?"), ("Frutas y verduras", "Kiwi", r"kiwis?"),
+    ("Frutas y verduras", "Toronja", r"toronjas?"), ("Frutas y verduras", "Guayaba", r"guayabas?"),
+    ("Frutas y verduras", "Verduras (las que prefieras)", r"(?:verduras?|vegetales)(?: mixt[oa]s)?|ensalada(?: verde| mixta)"),
+    ("Frutas y verduras", "Fruta (la que prefieras)", r"frutas?(?: de temporada| picada)?"),
+    ("Despensa", "Frijoles", r"frijol(?:es)?"), ("Despensa", "Lentejas", r"lentejas?"),
+    ("Despensa", "Garbanzos", r"garbanzos?"), ("Despensa", "Almendras", r"almendras?"),
+    ("Despensa", "Nuez", r"nue(?:z|ces)"), ("Despensa", "Crema de cacahuate", r"(?:crema|mantequilla) de (?:cacahuate|mani)"),
+    ("Despensa", "Cacahuates", r"cacahuates?"), ("Despensa", "Pistaches", r"pistaches?"),
+    ("Despensa", "Chía", r"\bchia\b"), ("Despensa", "Linaza", r"linaza"),
+    ("Despensa", "Proteína en polvo", r"proteina(?: en polvo)?"), ("Despensa", "Aceite de oliva", r"aceite de oliva"),
+    ("Despensa", "Aceite", r"aceite"), ("Despensa", "Mayonesa", r"mayonesa(?: light)?"),
+    ("Despensa", "Mostaza", r"mostaza"), ("Despensa", "Miel", r"\bmiel\b"), ("Despensa", "Canela", r"canela"),
+    ("Despensa", "Cocoa", r"cocoa|cacao"), ("Despensa", "Chocolate", r"chocolate(?: amargo)?"),
+    ("Despensa", "Salsa", r"salsas?(?: verde| roja)?"), ("Despensa", "Café", r"\bcafe\b"),
+    ("Despensa", "Palomitas", r"palomitas?"), ("Despensa", "Gelatina", r"gelatinas?(?: light)?"),
+]
+SECCIONES_SUPER = ["Frutas y verduras", "Carnes y pescado", "Huevo, lácteos y embutidos",
+                   "Tortillas, pan y cereales", "Despensa", "Otros"]
+_BUSCADORES = [(sec, nom, re.compile(rf"(?<![a-z])(?:{pat})(?![a-z])")) for sec, nom, pat in INGREDIENTES]
+_NUM = r"(?:\d+\s+\d/\d|\d+/\d+|\d+(?:[.,]\d+)?|[½⅓⅔¼¾]|media|medio|una|un)"
+_UNIDADES = {
+    "g": r"grs?|gramos?|g", "kg": r"kgs?|kilos?", "ml": r"ml", "L": r"lts?|litros?|l",
+    "taza": r"tazas?", "cucharadita": r"cucharaditas?|cdtas?|cdita", "cucharada": r"cucharadas?|cdas?",
+    "rebanada": r"rebanadas?|rebs?", "lata": r"latas?", "scoop": r"scoops?", "sobre": r"sobres?",
+    "puño": r"punos?", "mitad": r"mitades|mitad", "": r"piezas?|pzas?|pz|filetes?",
+}
+_CANTIDAD = re.compile(
+    rf"^\W*(?:{_NUM}\s*-\s*)?(?P<n>{_NUM})\s*(?:(?P<u>{'|'.join(_UNIDADES.values())})\b\.?)?\s*(?:de\s+)?")
+_FRACCION = {"½": .5, "⅓": 1 / 3, "⅔": 2 / 3, "¼": .25, "¾": .75, "media": .5, "medio": .5, "una": 1, "un": 1}
+# Pedazos que no son un ingrediente, sino una indicación
+_INDICACION = re.compile(r"\b(?:libre|elige|ejemplo|etc|permitido|anteriores|preparacion|opcion|opcional|maximo|cantidades|gusto)\b")
+_PREPARACION = re.compile(
+    r"\b(?:a la (?:plancha|parrilla|mexicana)|al (?:vapor|horno|carbon)|(?:asad|cocid|hervid|guisad|salteado?|saltead|picad|"
+    r"rallad|desmenuzad|marinad|hornead|tostad|frit|median|grande|chic|natural|fresc)[a-z]*|sin [a-z]+|en [a-z]+|con)\b.*$")
 
 
-def lista_super(m: pd.DataFrame) -> list[dict]:
-    """Arma una lista sugerida a partir del menú (cuántos días aparece cada cosa)."""
+def _a_cantidad(texto: str) -> float:
+    if texto in _FRACCION:
+        return _FRACCION[texto]
+    total = 0.0
+    for parte in texto.replace(",", ".").split():
+        a, _, b = parte.partition("/")
+        total += float(a) / float(b) if b and float(b) else float(a)
+    return total
+
+
+def _cantidad_texto(unidad: str, n: float) -> str:
+    if unidad == "g":
+        return f"{n / 1000:.2f}".rstrip("0").rstrip(".") + " kg" if n >= 1000 else f"{n:.0f} g"
+    if unidad in ("kg", "L", "ml"):
+        return f"{n:.2f}".rstrip("0").rstrip(".") + f" {unidad}"
+    if unidad == "mitad":  # 7 mitades de nuez al día…
+        return f"{math.ceil(n - .01)} mitades"
+    if unidad in ("", "rebanada", "lata", "sobre", "scoop"):
+        n = math.ceil(n - .01)  # no se compra medio aguacate
+    if abs(n - .5) < .01:
+        return f"½ {unidad}"
+    numero_txt = f"{n:.1f}".rstrip("0").rstrip(".")
+    nombre = unidad or "pieza"
+    return f"{numero_txt} {nombre}{'' if numero_txt == '1' else 's'}"
+
+
+def lista_super(m: pd.DataFrame) -> tuple[dict, bool]:
+    """
+    ({sección: [{nombre, detalle}]}, si el plan tiene comidas libres) para una semana.
+    Junta los ingredientes repetidos y suma sus cantidades. Lo separado con " / " son opciones: no se suma.
+    """
     m = menu_limpio(m)
-    conteo = {}
-    for d in DIAS:
-        vistos_hoy = set()
+    todo, libres = {}, False
+    for dia in DIAS:
         for comida in ORDEN_COMIDAS[:-1]:
-            for _, f in items_de(m, d, comida).iterrows():
+            for _, f in items_de(m, dia, comida).iterrows():
                 for linea in "\n".join([f["platillo"], f["notas"]]).splitlines():
                     linea = linea.strip()
-                    if not linea or es_titulo(linea) or sin_acentos(linea).startswith(("elige", "libre")):
+                    plano = re.sub(r"[*•]", " ", sin_acentos(linea))
+                    if re.search(r"\b(?:libre|elige)\b", plano):
+                        libres = True
+                    if not linea or es_titulo(linea):
                         continue
-                    for parte in re.split(r"\s\+\s|\s/\s|,|\by\b(?=\s+\d)", linea):
-                        parte = parte.strip(" .;:-")
-                        nombre = _PATRON_CANT.sub("", parte).strip(" .;:-()")
-                        if len(nombre) < 3:
+                    opciones = bool(re.search(r"\s/\s", plano))
+                    if re.search(r"\blibre\b", plano):  # "guiso libre (huevo, pollo…)": son ejemplos
+                        plano = re.sub(r"\([^)]*\)?", " ", plano)
+                    for parte in re.split(r"\s\+\s|\s/\s|[;,()]|\.\s", plano):
+                        parte = parte.strip(" .:-")
+                        if len(parte) < 3 or _INDICACION.search(parte):
                             continue
-                        clave = sin_acentos(nombre)
-                        item = conteo.setdefault(clave, {"nombre": nombre[0].upper() + nombre[1:],
-                                                         "dias": 0, "ejemplos": []})
-                        if clave not in vistos_hoy:
-                            item["dias"] += 1
-                            vistos_hoy.add(clave)
-                        if parte != nombre and parte not in item["ejemplos"] and len(item["ejemplos"]) < 2:
-                            item["ejemplos"].append(parte)
-    return sorted(conteo.values(), key=lambda x: (-x["dias"], x["nombre"]))
+                        q = _CANTIDAD.match(parte)
+                        resto = parte[q.end():] if q else parte
+                        hallados = []
+                        posibles = [(h.start(), h.end(), sec, nom) for sec, nom, patron in _BUSCADORES
+                                    for h in patron.finditer(resto)]
+                        ocupado = set()  # si dos coinciden en el mismo lugar, gana el más largo
+                        for a, b, sec, nom in sorted(posibles, key=lambda x: x[0] - x[1]):
+                            if ocupado.isdisjoint(range(a, b)):
+                                ocupado.update(range(a, b))
+                                hallados.append((a, sec, nom))
+                        if not hallados:
+                            nombre = _PREPARACION.sub("", resto).strip(" .:-")
+                            if 3 <= len(nombre) and len(nombre.split()) <= 4 and re.search("[a-z]", nombre):
+                                hallados = [(0, "Otros", nombre[0].upper() + nombre[1:])]
+                        for k, (_, sec, nom) in enumerate(sorted(hallados)):
+                            item = todo.setdefault(nom, {"seccion": sec, "dias": set(), "fijo": False, "sumas": {}})
+                            item["dias"].add(dia)
+                            if opciones:
+                                continue
+                            item["fijo"] = True
+                            if q and k == 0:  # la cantidad es del primer ingrediente del pedazo
+                                u = next((x for x, p in _UNIDADES.items() if re.fullmatch(p, q["u"] or "")), "")
+                                item["sumas"][u] = item["sumas"].get(u, 0) + _a_cantidad(q["n"])
+    listas = {}
+    for nom, it in todo.items():
+        dias = "todos los días" if len(it["dias"]) == 7 else plural(len(it["dias"]), "día", "días")
+        if it["fijo"]:
+            detalle = " + ".join([_cantidad_texto(u, n) for u, n in it["sumas"].items()] + [dias])
+            detalle = detalle.replace(f" + {dias}", f" · {dias}")
+        else:
+            detalle = "a elegir en tus colaciones o comidas"
+        listas.setdefault(it["seccion"], []).append({"nombre": nom, "detalle": detalle, "fijo": it["fijo"]})
+    return ({sec: sorted(listas[sec], key=lambda x: (not x["fijo"], sin_acentos(x["nombre"])))
+             for sec in SECCIONES_SUPER if sec in listas}, libres)
 
 
 # ---------------------------------------------------------------- Tarjetas de comida
@@ -1685,9 +1652,8 @@ def plato_html(comidas: list, hechas: set, kcal_dia=None) -> str:
     n, r = len(comidas), 66
     vuelta = 2 * math.pi * r
     hueco = 6 if n > 1 else 0
-    oscuro = es_oscuro()
-    dibujo = (f'<circle cx="84" cy="84" r="82" fill="{"#2C3D33" if oscuro else "#E9F3E4"}"/>'
-              f'<circle cx="84" cy="84" r="{r}" fill="none" stroke="{"#1B2420" if oscuro else "#FFFFFF"}" stroke-width="20"/>')
+    dibujo = (f'<circle cx="84" cy="84" r="82" fill="#E9F3E4"/>'
+              f'<circle cx="84" cy="84" r="{r}" fill="none" stroke="#FFFFFF" stroke-width="20"/>')
     for i, comida in enumerate(comidas):
         if comida in hechas:
             dibujo += (f'<circle cx="84" cy="84" r="{r}" fill="none" stroke="{COLOR_COMIDA[comida]}" stroke-width="20" '
@@ -2021,8 +1987,8 @@ def mostrar_tarjeta(png: bytes, nombre_archivo: str):
     centro.image(png, width="stretch")
     if tarjetas:
         components.html(
-            tarjetas.boton_compartir_html(png, nombre_archivo, "image/png", es_oscuro()),
-            height=tarjetas.ALTO_COMPARTIR,
+            tarjetas.boton_compartir_html(png, nombre_archivo, "image/png"),
+            height=tarjetas.ALTO_COMPARTIR if es_celular() else 95,
         )
     st.download_button("📥 Descargar imagen", png, file_name=nombre_archivo, mime="image/png",
                        width="stretch", key="descargar_tarjeta")
@@ -2209,6 +2175,10 @@ def tipo_dispositivo() -> str:
     return "otro"
 
 
+def es_celular() -> bool:
+    return tipo_dispositivo() != "otro"
+
+
 PASOS_INSTALAR = {
     "iphone": [
         'Toca el botón <span class="btn">Compartir ⬆️</span> en la barra de abajo de Safari.',
@@ -2313,9 +2283,6 @@ def anotar_intento(cuenta: str, bien: bool):
 
 
 def pantalla_login():
-    _, c_tema = st.columns([5, 1])
-    with c_tema:
-        interruptor_tema("login")
     st.html(
         logo_vertical() + f'<div class="frutas">{"".join(fruta(x, 40) for x in FRUTAS)}</div>'
         '<div class="hero-sub">Tu menú, tu progreso y tus citas en un solo lugar.</div>'
@@ -2474,7 +2441,7 @@ def cuadro_cita(proxima: pd.DataFrame):
 def ir_a(seccion: str, tarjeta: str = ""):
     st.session_state["nav_pac"] = seccion
     if tarjeta:
-        st.session_state["tarjeta_cual"] = tarjeta
+        st.session_state["cual_tarjeta"] = tarjeta
 
 
 def proximas_de(pid: str, citas: pd.DataFrame, ahora: datetime) -> pd.DataFrame:
@@ -2504,7 +2471,6 @@ def vista_paciente():
 
     st.write("")
     with st.expander("⚙️ Mi cuenta"):
-        interruptor_tema("paciente")
         st.markdown("**Cambiar contraseña**")
         if formulario_contrasena(p, pedir_actual=True, clave="cambiar_pwd_cuenta"):
             st.success("Contraseña actualizada ✅")
@@ -2623,20 +2589,18 @@ def pac_menu(p: dict, pid: str, ahora: datetime):
             st.html(menu_semana_html(m))
 
         else:  # Súper
-            items = lista_super(m)
-            if not items:
+            secciones, libres = lista_super(m)
+            if not secciones:
                 vacio("🛒", "No pude armar la lista con este menú.")
             else:
-                st.caption("Lista sugerida a partir de tu menú. Revisa las cantidades.")
-                with st.container(border=True):
-                    for i, it in enumerate(items):
-                        dias = "todos los días" if it["dias"] == 7 else (
-                            f"{it['dias']} día" + ("s" if it["dias"] > 1 else ""))
-                        ejemplo = f" · {', '.join(it['ejemplos'])}" if it["ejemplos"] else ""
-                        st.checkbox(
-                            f"**{it['nombre']}**  \n:gray[{dias}{ejemplo}]",
-                            key=f"super_{slug(it['nombre'])}_{i}",
-                        )
+                st.caption("Lo que pide tu menú para una semana. Lo que palomeas se queda mientras la app esté abierta.")
+                for sec, items in secciones.items():
+                    st.subheader(sec)
+                    with st.container(border=True):
+                        for it in items:
+                            st.checkbox(f"**{it['nombre']}**  \n:gray[{it['detalle']}]", key=f"super_{slug(it['nombre'])}")
+                if libres:
+                    st.caption("Tu plan tiene comidas libres o a elegir: agrega lo que vayas a preparar esos días.")
 
         if vista in ("Por día", "Semana") and not m.empty:
             d1, d2 = st.columns(2)
@@ -2674,21 +2638,17 @@ def pac_progreso(p: dict, pid: str, ahora: datetime):
         st.caption(
             f"Desde {primera['fecha']:%d/%m/%Y} · Última medición {ultima['fecha']:%d/%m/%Y}"
         )
-        tarjetas = [
-            ("Peso (kg)", "peso_kg", "off"),
-            ("Grasa (%)", "grasa_pct", "inverse"),
-            ("Circ. abdominal (cm)", "cintura_cm", "inverse"),
-        ]
-        for col, (nombre, c, color) in zip(st.columns(3), tarjetas):
-            if pd.isna(ultima[c]) or pd.isna(primera[c]):
-                col.metric(nombre, "—")
-            else:
-                col.metric(
-                    nombre,
-                    f"{ultima[c]:.1f}",
-                    f"{ultima[c] - primera[c]:+.1f}",
-                    delta_color=color,
-                )
+        resumen = []
+        for nombre, c, uni in (("Peso", "peso_kg", " kg"), ("Grasa", "grasa_pct", "%"), ("Abdomen", "cintura_cm", " cm")):
+            if pd.isna(ultima[c]):
+                resumen.append((nombre, "—"))
+                continue
+            valor = f"{ultima[c]:.1f}{uni}"
+            if len(med) > 1 and not pd.isna(primera[c]):
+                cambio = ultima[c] - primera[c]
+                valor += f"</b><em>{'−' if cambio < 0 else '+'}{abs(cambio):.1f}{uni}</em><b hidden>"
+            resumen.append((nombre, valor))
+        st.html(minis_html(resumen))
 
         datos = []
         if not pd.isna(ultima["peso_kg"]) and not pd.isna(primera["peso_kg"]) and primera["peso_kg"]:
@@ -2787,7 +2747,7 @@ def compartir(p: dict, pid: str, c: dict):
     cual = opciones[0]
     if len(opciones) > 1:
         cual = st.radio("Tarjeta", opciones, horizontal=True, width="stretch",
-                        label_visibility="collapsed", key="tarjeta_cual")
+                        label_visibility="collapsed", key="cual_tarjeta")
     resultados = elegir_resultados(pid)
     if cual == "Mi progreso":
         tarjeta_progreso(p, pid, resultados)
@@ -2795,7 +2755,7 @@ def compartir(p: dict, pid: str, c: dict):
     nombre = (str(p.get("nombre", "")).split() or ["Paciente"])[0].title()
     if cual == "Mi mes":
         meses = sorted({(f.year, f.month) for f in c["dias"]}, reverse=True)
-        anio, mes = st.selectbox("Mes", meses, key="tarjeta_mes",
+        anio, mes = st.selectbox("Mes", meses, key="mes_tarjeta",
                                  format_func=lambda x: f"{MESES_LARGOS[x[1] - 1].capitalize()} {x[0]}")
         png = tarjetas.calendario_png(nombre, anio, mes, MESES_LARGOS[mes - 1], c["dias"], resultados)
         mostrar_tarjeta(png, f"mi_plan_{MESES_LARGOS[mes - 1]}_{anio}.png")
@@ -2810,8 +2770,8 @@ def compartir(p: dict, pid: str, c: dict):
              "mes": mes}
     estilos = capas_foto(c["total"], rec.del_mes(c["dias"], dia), c["racha"], fecha, nombre, resultados,
                          version_tarjetas())
-    components.html(tarjetas.editor_foto_html(estilos, f"mi_dia_{c['total']}.jpg", es_oscuro()),
-                    height=tarjetas.ALTO_EDITOR)
+    components.html(tarjetas.editor_foto_html(estilos, f"mi_dia_{c['total']}.jpg"),
+                    height=tarjetas.ALTO_EDITOR if es_celular() else 760)
 
 
 def pac_logros(p: dict, pid: str, ahora: datetime):
@@ -3068,7 +3028,7 @@ def seccion_pagos(pacientes: pd.DataFrame, nombres: dict):
                         "total": float(pagos.loc[pagos["mes"] == clave, "monto"].sum())})
     grafica = (
         alt.Chart(pd.DataFrame(ultimos))
-        .mark_bar(color="#6FB583" if es_oscuro() else VERDE, cornerRadiusTopLeft=6, cornerRadiusTopRight=6, size=34)
+        .mark_bar(color=VERDE, cornerRadiusTopLeft=6, cornerRadiusTopRight=6, size=34)
         .encode(
             x=alt.X("mes:N", sort=alt.SortField("orden"), title=None),
             y=alt.Y("total:Q", title=None, axis=alt.Axis(format="$,.0f")),
@@ -3077,7 +3037,7 @@ def seccion_pagos(pacientes: pd.DataFrame, nombres: dict):
         .properties(height=220, background="transparent")
         .configure_view(strokeWidth=0)
         .configure_axis(labelColor="#6b7a70", labelFont="Fredoka",
-                        gridColor="#2E3A33" if es_oscuro() else "#E8EFE8",
+                        gridColor="#E8EFE8",
                         domain=False, ticks=False)
     )
     st.altair_chart(grafica, width="stretch")
@@ -3283,14 +3243,12 @@ def elegir_paciente(pacientes: pd.DataFrame, clave: str, etiqueta_fija: bool = F
 
 
 def panel_nutriologa():
-    col_titulo, col_tema, col_act, col_salir = st.columns([6, 1, 1, 1], vertical_alignment="center")
+    col_titulo, col_act, col_salir = st.columns([7, 1, 1], vertical_alignment="center")
     with col_titulo:
         st.html(
             '<div class="saludo" style="margin:0;display:flex;align-items:center;gap:22px;flex-wrap:wrap">'
             + logo_horizontal() + '<div class="s-hola" style="margin-left:auto">Panel general</div></div>'
         )
-    with col_tema:
-        interruptor_tema("panel")
     with col_act:
         if st.button("🔄", key="actualizar_panel", help="Volver a leer los datos del Google Sheet"):
             for hoja_n in ["Pacientes", "Mediciones", "Menus", "Horarios", "Citas", *HOJAS_NUEVAS]:
