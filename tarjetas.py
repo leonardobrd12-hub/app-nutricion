@@ -9,15 +9,19 @@ El peso y las medidas solo salen si la paciente los elige (medidas); si no, nunc
 import base64
 import calendar
 import json
+from concurrent.futures import ThreadPoolExecutor
 from io import BytesIO
 from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont, ImageOps
 
-VERSION = 3  # app.py revisa este número para no quedarse con una versión vieja en memoria
+VERSION = 6  # app.py revisa este número para no quedarse con una versión vieja en memoria
 ANCHO, ALTO = 1080, 1920
 VERDE, CREMA, MENTA = "#2F4A34", "#F7F5EF", "#CFE6D5"
 SUAVE, GRIS, LINEA = "#4F6B57", "#6B7A70", "#5E8B6C"
+GRAFITO, BLANCO, ACERO, NARANJA = "#171B1E", "#FFFFFF", "#A9B2B8", "#F28C28"  # diseño Grafito
+MARINO, HIELO, ROJO = "#0F2238", "#8CCBF2", "#F0524F"  # diseños Marcador y Dorsal
+ZONA_DORSAL, ZONA_DORSAL_CORTA = (70, 250, 940, 1060), (70, 250, 940, 900)
 MARCA = "Sofía Gauna"
 
 # Frase según los días cumplidos del mes: (desde cuántos días, frase). Puedes cambiar números y frases.
@@ -134,23 +138,18 @@ def _png(img) -> bytes:
     return salida.getvalue()
 
 
-def _png_transparente(img) -> bytes:
-    salida = BytesIO()
-    img.save(salida, "PNG")
-    return salida.getvalue()
-
-
-def calendario_png(nombre: str, anio: int, mes: int, nombre_mes: str, fechas: list, medidas=()) -> bytes:
+def calendario_png(nombre: str, anio: int, mes: int, nombre_mes: str, fechas: list, medidas=(), grafito=False) -> bytes:
     """fechas: los días en que cumplió su menú."""
-    img = Image.new("RGB", (ANCHO, ALTO), CREMA)
+    tinta, claro, apagado, acento, titular = (BLANCO, ACERO, "#7C868D", NARANJA, _bold) if grafito else (VERDE, SUAVE, GRIS, LINEA, _titular)
+    img = Image.new("RGB", (ANCHO, ALTO), GRAFITO if grafito else CREMA)
     d = ImageDraw.Draw(img)
     cumplio = {f.day for f in fechas if (f.year, f.month) == (anio, mes)}
     n = len(cumplio)
 
     titulo = nombre_mes.capitalize()
-    d.text((84, 400), titulo, font=_ajustar(d, titulo, _titular, 176, 910), fill=VERDE, anchor="ls")
+    d.text((84, 400), titulo, font=_ajustar(d, titulo, titular, 150 if grafito else 176, 910), fill=tinta, anchor="ls")
     frase = f"Así cumplió {nombre} su plan este mes"
-    d.text((90, 516), frase, font=_ajustar(d, frase, _sans, 44, 900), fill=SUAVE, anchor="ls")
+    d.text((90, 516), frase, font=_ajustar(d, frase, _sans, 44, 900), fill=claro, anchor="ls")
 
     semanas = calendar.Calendar(firstweekday=0).monthdayscalendar(anio, mes)
     paso = 130 if len(semanas) <= 5 else 110  # los meses de 6 semanas van un poco más juntos
@@ -160,11 +159,11 @@ def calendario_png(nombre: str, anio: int, mes: int, nombre_mes: str, fechas: li
         return 144 + 132 * c
 
     for c, letra in enumerate("LMMJVSD"):
-        d.text((centro(c), 626), letra, font=_sans(34, "Medium"), fill=SUAVE, anchor="mm")
+        d.text((centro(c), 626), letra, font=_sans(34, "Medium"), fill=claro, anchor="mm")
     # Los círculos se dibujan al triple y se reducen, para que el borde quede liso
     lado = radio * 2
     punto = Image.new("L", (lado * 3, lado * 3), 0)
-    ImageDraw.Draw(punto).ellipse((0, 0, lado * 3 - 1, lado * 3 - 1), fill=255)
+    ImageDraw.Draw(punto).rounded_rectangle((0, 0, lado * 3 - 1, lado * 3 - 1), radius=54 if grafito else lado * 1.5, fill=255)
     punto = punto.resize((lado, lado), Image.LANCZOS)
     for fila, semana in enumerate(semanas):
         for c, dia in enumerate(semana):
@@ -172,20 +171,20 @@ def calendario_png(nombre: str, anio: int, mes: int, nombre_mes: str, fechas: li
                 continue
             x, y = centro(c), 722 + paso * fila
             if dia in cumplio:
-                img.paste(VERDE, (x - radio, y - radio), punto)
+                img.paste(NARANJA if grafito else VERDE, (x - radio, y - radio), punto)
             d.text((x, y), str(dia), font=_sans(44, "Bold" if dia in cumplio else "Regular"),
-                   fill="#FFFFFF" if dia in cumplio else GRIS, anchor="mm")
+                   fill=(GRAFITO if grafito else "#FFFFFF") if dia in cumplio else apagado, anchor="mm")
 
     base = 1494 if medidas else 1562
     f = _bold(180 if medidas else 220)
-    d.text((82, base), str(n), font=f, fill=VERDE, anchor="ls")
+    d.text((82, base), str(n), font=f, fill=tinta, anchor="ls")
     x = 82 + d.textlength(str(n), font=f) + 22
-    d.text((x, base - 62), "día" if n == 1 else "días", font=_sans(48, "Medium"), fill=VERDE, anchor="ls")
-    d.text((x, base), "cumplidos" if n != 1 else "cumplido", font=_sans(48, "Medium"), fill=VERDE, anchor="ls")
-    d.text((990, base), frase_del_mes(n), font=_titular(60), fill=LINEA, anchor="rs")
+    d.text((x, base - 62), "día" if n == 1 else "días", font=_sans(48, "Medium"), fill=tinta, anchor="ls")
+    d.text((x, base), "cumplidos" if n != 1 else "cumplido", font=_sans(48, "Medium"), fill=tinta, anchor="ls")
+    d.text((990, base), frase_del_mes(n), font=_bold(50) if grafito else _titular(60), fill=acento, anchor="rs")
     if medidas:
-        _medidas(d, 90, 1568, 900, medidas, VERDE, SUAVE)
-    _marca(d, 90, 1764 if medidas else 1690, 46, VERDE)
+        _medidas(d, 90, 1568, 900, medidas, tinta, claro)
+    _marca(d, 90, 1764 if medidas else 1690, 46, tinta)
     return _png(img)
 
 
@@ -297,20 +296,101 @@ def _estilo_numero(total, este_mes, racha, fecha, nombre, medidas):
     return img
 
 
+def _corte(img, izquierda, derecha):
+    """Bloque grafito con corte en diagonal y una franja naranja en la orilla. Al doble, para que el borde quede liso."""
+    for color, sube in ((NARANJA, 18), (GRAFITO, 0)):
+        m = Image.new("L", (ANCHO * 2, ALTO * 2), 0)
+        ImageDraw.Draw(m).polygon([(0, (izquierda - sube) * 2), (ANCHO * 2, (derecha - sube) * 2),
+                                   (ANCHO * 2, ALTO * 2), (0, ALTO * 2)], fill=255)
+        img.paste(color, (0, 0), m.resize((ANCHO, ALTO), Image.LANCZOS))
+
+
+def _estilo_grafito(total, este_mes, racha, fecha, nombre, medidas):
+    """El más sobrio: foto en blanco y negro (eso lo hace el editor), corte diagonal y letra recta."""
+    dy = -150 if medidas else 0
+    img = Image.new("RGBA", (ANCHO, ALTO), GRAFITO + "00")
+    _corte(img, 1030 + dy, 1210 + dy)
+    d = ImageDraw.Draw(img)
+    titulo = f"Día {total}"
+    d.text((72, 1386 + dy), titulo, font=_ajustar(d, titulo, _bold, 230, 900), fill=BLANCO, anchor="ls")
+    d.text((80, 1468 + dy), frase_del_mes(este_mes), font=_bold(58), fill=NARANJA, anchor="ls")
+    detalle = f"{_dias(este_mes)} este mes" + (f", {_seguidos(racha)}" if racha else "")
+    d.text((80, 1534 + dy), detalle, font=_ajustar(d, detalle, _sans, 40, 920), fill=ACERO, anchor="ls")
+    if medidas:
+        _medidas(d, 80, 1470, 920, medidas, BLANCO, ACERO)
+    _marca(d, 80, 1660, 44, BLANCO)
+    d.text((1000, 1660), fecha["corta"], font=_sans(30), fill=ACERO, anchor="rs")
+    return img
+
+
+def _estilo_marcador(total, este_mes, racha, fecha, nombre, medidas):
+    """Como el marcador de un partido: los números en casillas."""
+    x, y, ancho, alto = (60, 1010, 960, 680) if medidas else (60, 1190, 960, 500)
+    placa = Image.new("RGB", (ancho, alto), MARINO)
+    d = ImageDraw.Draw(placa)
+    d.rectangle((0, 0, ancho, 84), fill=HIELO)
+    d.text((ancho - 40, 57), fecha["mini"], font=_sans(34, "Medium"), fill=MARINO, anchor="rs")
+    titulo = f"{nombre}, {frase_del_mes(este_mes).lower()}"
+    d.text((40, 58), titulo, font=_ajustar(d, titulo, _bold, 42, 700), fill=MARINO, anchor="ls")
+    casillas = [(str(total), "día cumplido" if total == 1 else "días cumplidos"), (str(este_mes), "este mes")]
+    if racha:
+        casillas.append((str(racha), "seguido" if racha == 1 else "seguidos"))
+    paso = ancho / len(casillas)
+    for i, (valor, etiqueta) in enumerate(casillas):
+        cx = round(paso * (i + .5))
+        d.text((cx, 246), valor, font=_ajustar(d, valor, _bold, 150, paso - 50), fill=BLANCO, anchor="ms")
+        d.text((cx, 304), etiqueta, font=_sans(32), fill=HIELO, anchor="ms")
+        if i:
+            d.line((round(paso * i), 124, round(paso * i), 306), fill="#35506C", width=3)
+    d.line((40, 346, ancho - 40, 346), fill="#35506C", width=3)
+    if medidas:
+        _medidas(d, 40, 400, ancho - 80, medidas, BLANCO, ACERO)
+        d.line((40, 530, ancho - 40, 530), fill="#35506C", width=3)
+    _marca(d, 40, alto - 78, 42, BLANCO)
+    img = Image.new("RGBA", (ANCHO, ALTO), (0, 0, 0, 0))
+    img.paste(placa, (x, y))
+    return img
+
+
+def _estilo_dorsal(total, este_mes, racha, fecha, nombre, medidas):
+    """Foto en un marco oscuro y el número grande encima, como el de una playera."""
+    x, y, w, h = ZONA_DORSAL_CORTA if medidas else ZONA_DORSAL
+    img = Image.new("RGBA", (ANCHO, ALTO), GRAFITO)
+    img.paste((0, 0, 0, 0), (x, y, x + w, y + h))
+    d = ImageDraw.Draw(img)
+    base = y + h + 96
+    f = _ajustar(d, str(total), _bold, 360, 600)
+    d.text((76, base), str(total), font=f, fill=BLANCO, anchor="ls", stroke_width=16, stroke_fill=GRAFITO)
+    cx = 76 + d.textlength(str(total), font=f) + 34
+    d.text((cx, base - 52), "día" if total == 1 else "días", font=_sans(46, "Medium"), fill=BLANCO, anchor="ls")
+    d.text((cx, base), "cumplido" if total == 1 else "cumplidos", font=_sans(46, "Medium"), fill=BLANCO, anchor="ls")
+    d.text((80, base + 90), frase_del_mes(este_mes), font=_bold(56), fill=ROJO, anchor="ls")
+    detalle = f"{_dias(este_mes)} este mes" + (f", {_seguidos(racha)}" if racha else "")
+    d.text((80, base + 148), detalle, font=_ajustar(d, detalle, _sans, 38, 920), fill=ACERO, anchor="ls")
+    if medidas:
+        _medidas(d, 80, 1456, 920, medidas, BLANCO, ACERO)
+    _marca(d, 80, 1660, 44, BLANCO)
+    d.text((1000, 1660), fecha["corta"], font=_sans(30), fill=ACERO, anchor="rs")
+    return img
+
+
 def estilos_foto(total: int, este_mes: int, racha: int, fecha: dict, nombre: str, medidas=()) -> list:
     """
-    Los diseños para poner sobre la foto: [{nombre, capa, zona}]. capa es un PNG transparente y zona,
+    Los diseños para poner sobre la foto: [{nombre, capa, zona}]. capa es una imagen transparente y zona,
     la parte de la tarjeta que cubre la foto. fecha: {"corta": "Mar 22 de diciembre", "mini": "22 dic", "mes": "diciembre"}.
     medidas: lo que ella eligió mostrar, [(valor, etiqueta)], ej. [("−2.0 kg", "peso")].
     """
     completa = (0, 0, ANCHO, ALTO)
     lista = [("Recuadro", _estilo_recuadro, completa), ("Arco", _estilo_arco, ZONA_ARCO_CORTA if medidas else ZONA_ARCO),
-             ("Portada", _estilo_portada, completa), ("Número", _estilo_numero, completa)]
-    return [{"nombre": n, "zona": zona, "capa": _png_transparente(hacer(total, este_mes, racha, fecha, nombre, medidas))}
+             ("Portada", _estilo_portada, completa), ("Número", _estilo_numero, completa),
+             ("Grafito", _estilo_grafito, completa),
+             ("Marcador", _estilo_marcador, completa),
+             ("Dorsal", _estilo_dorsal, ZONA_DORSAL_CORTA if medidas else ZONA_DORSAL)]
+    return [{"nombre": n, "zona": zona, "capa": hacer(total, este_mes, racha, fecha, nombre, medidas)}
             for n, hacer, zona in lista]
 
 
-ALTO_EDITOR = 880  # px que ocupa editor_html con foto, sin contar los botones de resultados
+ALTO_EDITOR = 995  # px que ocupa editor_html con foto, sin contar los botones de resultados
 ALTO_RESULTADOS = 235  # lo que ocupan esos botones en un celular
 
 
@@ -329,7 +409,7 @@ def en_datos(img, calidad=None) -> str:
     if calidad:
         img.convert("RGB").save(salida, "WEBP", quality=calidad)
     else:
-        img.save(salida, "WEBP", lossless=True, method=2)
+        img.save(salida, "WEBP", lossless=True, method=1, quality=20)
     return "data:image/webp;base64," + base64.b64encode(salida.getvalue()).decode()
 
 
@@ -341,7 +421,7 @@ def _piezas_resultados(resultados) -> list:
         f = _ajustar(d, valor, _bold, 50, 252)
         lista.append({"texto": f"{opcion} {valor}", **{
             tono: en_datos(pieza(300, 100, [(0, 46, valor, f, c1), (0, 86, etiqueta, _sans(29), c2)], c1))
-            for tono, c1, c2 in (("claro", CREMA, MENTA), ("oscuro", VERDE, SUAVE))}})
+            for tono, c1, c2 in (("claro", CREMA, MENTA), ("oscuro", VERDE, SUAVE), ("grafito", BLANCO, ACERO))}})
     return lista
 
 
@@ -353,24 +433,27 @@ def datos_foto(total, este_mes, racha, fecha, nombre, resultados) -> dict:
     """Todo lo que necesita editor_html para la tarjeta con foto. resultados: [(opción, valor, etiqueta)]."""
     sin = estilos_foto(total, este_mes, racha, fecha, nombre)
     con = estilos_foto(total, este_mes, racha, fecha, nombre, [("", "")]) if resultados else sin
-    lugares = {"Recuadro": (136, 1542, 808), "Arco": (122, 1446, 836), "Portada": (68, 1450, 944), "Número": (80, 1570, 920)}
+    lugares = {"Recuadro": (136, 1542, 808), "Arco": (122, 1446, 836), "Portada": (68, 1450, 944), "Número": (80, 1570, 920),
+               "Grafito": (80, 1470, 920), "Marcador": (100, 1410, 880), "Dorsal": (80, 1456, 920)}
 
-    def capa(png):
-        return en_datos(Image.open(BytesIO(png)))
-
+    with ThreadPoolExecutor(2) as hilos:  # se comprimen de dos en dos
+        capas = list(hilos.map(en_datos, [e["capa"] for e in sin + (con if resultados else [])]))
+    capas += [""] * (2 * len(sin) - len(capas))
     return {"resultados": _piezas_resultados(resultados), "estilos": [
-        {"nombre": a["nombre"], "zona": a["zona"], "zona2": b["zona"], "capa": capa(a["capa"]),
-         "capa2": capa(b["capa"]) if resultados else "", "lugares": _lugares(*lugares[a["nombre"]]),
-         "tono": "oscuro" if a["nombre"] == "Arco" else "claro"} for a, b in zip(sin, con)]}
+        {"nombre": a["nombre"], "zona": a["zona"], "zona2": b["zona"], "capa": c1, "capa2": c2,
+         "lugares": _lugares(*lugares[a["nombre"]]),
+         "gris": a["nombre"] == "Grafito",
+         "tono": {"Arco": "oscuro", "Grafito": "grafito", "Marcador": "grafito", "Dorsal": "grafito"}.get(a["nombre"], "claro")} for a, b, c1, c2 in zip(sin, con, capas, capas[len(sin):])]}
 
 
 def datos_calendario(nombre, anio, mes, nombre_mes, fechas, resultados) -> dict:
-    def capa(medidas):
-        return en_datos(Image.open(BytesIO(calendario_png(nombre, anio, mes, nombre_mes, fechas, medidas))))
+    def capa(medidas, grafito):
+        return en_datos(Image.open(BytesIO(calendario_png(nombre, anio, mes, nombre_mes, fechas, medidas, grafito))))
 
     return {"resultados": _piezas_resultados(resultados), "estilos": [
-        {"nombre": "Mi mes", "capa": capa(()), "capa2": capa([("", "")]) if resultados else "",
-         "lugares": _lugares(90, 1568, 900), "tono": "oscuro"}]}
+        {"nombre": n, "capa": capa((), g), "capa2": capa([("", "")], g) if resultados else "",
+         "lugares": _lugares(90, 1568, 900), "tono": tono}
+        for n, g, tono in (("Clásico", False, "oscuro"), ("Grafito", True, "grafito"))]}
 
 
 def editor_html(datos: dict, nombre_archivo: str, clave: str, con_foto: bool = True, maximo: int = 3) -> str:
@@ -407,8 +490,8 @@ input[type=file]{position:absolute;width:1px;height:1px;opacity:0}
 input[type=file]:focus-visible+label,.b:focus-visible,canvas:focus-visible{outline:3px solid #7FA88A;outline-offset:2px}
 canvas{display:block;width:236px;height:420px;margin:4px auto 10px;border-radius:14px;box-shadow:0 3px 14px rgba(0,0,0,.18);background:#C3D8C7}
 canvas.lista{touch-action:none;cursor:grab}
-.e{display:flex;gap:6px;margin:0 0 10px}
-.e button{flex:1;min-width:0;height:44px;padding:0 2px;border-radius:999px;border:1px solid #C9D8C9;background:#fff;color:#2F4A34;
+.e{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 10px}
+.e button{flex:1 0 auto;min-width:22%;height:44px;padding:0 5px;border-radius:999px;border:1px solid #C9D8C9;background:#fff;color:#2F4A34;
 font:inherit;font-size:13px;font-weight:700;cursor:pointer;-webkit-appearance:none}
 .e button[aria-pressed=true]{background:#2F4A34;color:#fff;border-color:#2F4A34}
 .e button:focus-visible{outline:3px solid #7FA88A;outline-offset:2px}
@@ -428,12 +511,15 @@ font-size:14.5px;cursor:pointer;-webkit-appearance:none;touch-action:manipulatio
 #h{text-align:left;background:#EFF6EC;border-radius:18px;padding:12px 16px;margin:0 0 10px;font-size:14.5px;line-height:1.4;color:#1D3327}
 #h ol{margin:0;padding-left:20px}
 #h li+li{margin-top:5px}
+#pv{text-align:left;font-size:14px;line-height:1.4;color:#1D3327;margin:0 2px 12px}
+#pv b{font-weight:600}
 #a{font-size:13px;color:#4F6B57;min-height:36px;margin:0}
 </style>
 <div class="r" id="r" hidden><p id="rt">¿Quieres agregar tus resultados?</p><div id="rb" role="group" aria-labelledby="rt"></div>
 <p class="n" id="rn" role="status"></p></div>
 <div class="t" id="t"><input type="file" id="f" accept="image/*"><label class="b" for="f" id="l">Tomar o elegir foto</label>
 <button type="button" class="b c" id="q" aria-expanded="false" aria-controls="h" aria-label="Ayuda para poner tu foto">?</button></div>
+<p id="pv"><b>🔒 Tu foto es privada.</b> Nadie la verá ni se guardará: la tarjeta se arma en tu celular y tú decides si la compartes.</p>
 <div id="h" hidden><ol><li>Toca <b>Tomar o elegir foto</b> y usa la cámara o tu galería.</li>
 <li>Muévela con un dedo. Con dos dedos la acercas o alejas.</li>
 <li>Elige el diseño y, si quieres, tus resultados.</li>
@@ -443,7 +529,7 @@ font-size:14.5px;cursor:pointer;-webkit-appearance:none;touch-action:manipulatio
 <label class="z" id="zl">Acercar <input type="range" id="z" min="1" max="3" step="any" value="1" disabled></label>
 <button class="b" id="c" disabled>Compartir</button>
 <button class="b c" id="d" disabled>Descargar imagen</button>
-<p id="a" role="status">Tu foto no sale de tu celular: la tarjeta se arma aquí mismo.</p>
+<p id="a" role="status"></p>
 <script>
 const $ = i => document.getElementById(i), v = $("v"), g = v.getContext("2d"), W = 1080, H = 1920;
 const datos = __DATOS__, estilos = datos.estilos, conFoto = __CON_FOTO__, MAX = __MAXIMO__, clave = __CLAVE__;
@@ -465,6 +551,10 @@ function pinta() {
   if (foto) {
     const e = Math.max(zw / foto.width, zh / foto.height) * $("z").value, w = zw / e, h = zh / e;
     g.drawImage(foto, (foto.width - w) * x, (foto.height - h) * y, w, h, zx, zy, zw, zh);
+    if (estilo.gris) {  // foto en blanco y negro
+      g.globalCompositeOperation = "saturation"; g.fillStyle = "#808080"; g.fillRect(zx, zy, zw, zh);
+      g.globalCompositeOperation = "source-over";
+    }
   }
   const r = estilo.ranking;
   if (r) {  // tarjeta Mi progreso: el primero va en grande y los demás en la lista
@@ -477,7 +567,7 @@ function pinta() {
     });
   } else {
     dibuja(elegidos.length ? estilo.img2 : estilo.img, 0, 0);
-    elegidos.forEach((t, i) => dibuja(quien(t)[estilo.tono === "claro" ? "iClaro" : "iOscuro"], ...estilo.lugares[i]));
+    elegidos.forEach((t, i) => dibuja(quien(t).tonos[estilo.tono], ...estilo.lugares[i]));
   }
 }
 // Deja lista la imagen final en cuanto el paciente suelta la foto: así Compartir abre al instante
@@ -510,8 +600,8 @@ estilos.forEach(s => {
   });
   $("e").appendChild(b);
 });
-if (conFoto && memoria.estilo) { const i = estilos.findIndex(s => s.nombre === memoria.estilo); if (i > 0) $("e").children[i].click(); }
-if (!conFoto) { $("t").hidden = $("zl").hidden = true; v.setAttribute("aria-label", "Vista previa de tu tarjeta"); di(""); }
+if (memoria.estilo) { const i = estilos.findIndex(s => s.nombre === memoria.estilo); if (i > 0) $("e").children[i].click(); }
+if (!conFoto) { $("t").hidden = $("pv").hidden = $("zl").hidden = true; v.setAttribute("aria-label", "Vista previa de tu tarjeta"); di(""); }
 $("e").hidden = estilos.length < 2;
 $("q").addEventListener("click", () => {
   const abrir = $("h").hidden;
@@ -519,7 +609,7 @@ $("q").addEventListener("click", () => {
   $("q").setAttribute("aria-label", abrir ? "Cerrar ayuda" : "Ayuda para poner tu foto");
 });
 datos.resultados.forEach(r => {
-  if (r.claro) { r.iClaro = imagen(r.claro); r.iOscuro = imagen(r.oscuro); }
+  if (r.claro) r.tonos = {claro: imagen(r.claro), oscuro: imagen(r.oscuro), grafito: imagen(r.grafito)};
   if (r.grande) { r.iGrande = imagen(r.grande); r.iFila = imagen(r.fila); }
   const b = document.createElement("button");
   b.type = "button"; b.textContent = r.texto;

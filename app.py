@@ -27,7 +27,7 @@ if getattr(rec, "VERSION", 0) != 1:  # quedó en memoria una versión vieja: se 
     rec = importlib.reload(rec)
 try:
     import tarjetas
-    if getattr(tarjetas, "VERSION", 0) != 3:
+    if getattr(tarjetas, "VERSION", 0) != 6:
         tarjetas = importlib.reload(tarjetas)
 except Exception:
     tarjetas = None  # si falta tarjetas.py la app funciona igual, solo sin las tarjetas con foto y calendario
@@ -1854,6 +1854,8 @@ PALETAS_TARJETA = {
                "suave": "#4F6B57", "circulo": "#F7F5EF"},
     "Crema": {"arriba": "#F7F5EF", "abajo": "#E9DCC3", "texto": "#2F4A34", "acento": "#5E8B6C",
               "suave": "#6B7A70", "circulo": "#FFFFFF"},
+    "Grafito": {"arriba": "#171B1E", "abajo": "#2A3136", "texto": "#FFFFFF", "acento": "#F28C28",
+                "suave": "#A9B2B8", "circulo": "#20262A", "recta": True},  # letra recta y diagonales
 }
 
 
@@ -1941,13 +1943,18 @@ def tarjeta_png(d: dict, paleta: str, resultados: tuple, disponibles: tuple = No
     # Círculos decorativos suaves
     capa = Image.new("RGBA", (ancho, alto), (0, 0, 0, 0))
     dc = ImageDraw.Draw(capa)
-    dc.ellipse((640, -220, 1320, 460), fill=rgb(c["acento"]) + (34,))
-    dc.ellipse((-260, 1380, 420, 2060), fill=rgb(c["acento"]) + (26,))
+    if c.get("recta"):
+        dc.polygon([(820, 0), (1080, 0), (1080, 480)], fill=rgb(c["acento"]) + (255,))
+        dc.polygon([(700, 0), (790, 0), (1080, 535), (1080, 700)], fill=(255, 255, 255, 16))
+    else:
+        dc.ellipse((640, -220, 1320, 460), fill=rgb(c["acento"]) + (34,))
+        dc.ellipse((-260, 1380, 420, 2060), fill=rgb(c["acento"]) + (26,))
     img = Image.alpha_composite(img.convert("RGBA"), capa)
     dib = ImageDraw.Draw(img)
 
     texto, acento, suave = rgb(c["texto"]), rgb(c["acento"]), rgb(c["suave"])
     serif = lambda t, v="Medium": _fuente("Lora-Variable.ttf", t, v)  # noqa: E731
+    titular = (lambda t, v="": _fuente("Poppins-Bold.ttf", round(t * .84))) if c.get("recta") else serif  # noqa: E731
     sans = lambda t: _fuente("Poppins-Regular.ttf", t)  # noqa: E731
     sans_m = lambda t: _fuente("Poppins-Medium.ttf", t)  # noqa: E731
     sans_b = lambda t: _fuente("Poppins-Bold.ttf", t)  # noqa: E731
@@ -1975,7 +1982,7 @@ def tarjeta_png(d: dict, paleta: str, resultados: tuple, disponibles: tuple = No
 
     # --- Título
     x0 = 90
-    dib.text((x0, 360), "Mi progreso", font=serif(118, "SemiBold"), fill=texto)
+    dib.text((x0, 360), "Mi progreso", font=titular(118, "SemiBold"), fill=texto)
     sub = d.get("nombre", "")
     if d.get("inicio") is not None:
         ini = d["inicio"]
@@ -2032,14 +2039,14 @@ def tarjeta_png(d: dict, paleta: str, resultados: tuple, disponibles: tuple = No
     if filas:
         espaciado((x0, 1020), "MIS NÚMEROS", sans_m(28), suave, 6)
     else:
-        fq = serif(76, "Medium")
+        fq = titular(76, "Medium")
         dib.text((x0, 1140), "Este es el comienzo", font=fq, fill=texto)
         dib.text((x0, 1240), "de algo muy bueno.", font=fq, fill=texto)
     if disponibles is None:
         pinta_principal(dib, resultados)
         for i, (etiqueta, valor) in enumerate(filas):
             y = 1090 + 98 * i
-            dib.text((x0, y - 10), str(i + 1), font=serif(66, "Bold"), fill=acento)
+            dib.text((x0, y - 10), str(i + 1), font=titular(66, "Bold"), fill=acento)
             pinta_fila(dib, y, etiqueta, valor)
             if i:
                 dib.line([(x0 + 80, y - 22), (ancho - x0, y - 22)], fill=suave, width=1)
@@ -2054,7 +2061,7 @@ def tarjeta_png(d: dict, paleta: str, resultados: tuple, disponibles: tuple = No
         for dias, txt in ganadas[:5]:
             dib.ellipse((cx - r, cy - r, cx + r, cy + r), fill=rgb(c["circulo"]), outline=acento, width=4)
             num, uni = (str(dias), "días") if dias < 30 else (("1", "mes") if dias == 30 else ("2", "meses"))
-            fn, fu = serif(52, "Bold"), sans_m(22)
+            fn, fu = titular(52, "Bold"), sans_m(22)
             dib.text((cx - dib.textlength(num, font=fn) / 2, cy - 48), num, font=fn, fill=acento)
             dib.text((cx - dib.textlength(uni, font=fu) / 2, cy + 12), uni, font=fu, fill=texto)
             cx += 2 * r + 30
@@ -2078,7 +2085,7 @@ def tarjeta_png(d: dict, paleta: str, resultados: tuple, disponibles: tuple = No
                 "grande": suelta(400, lambda dp: pinta_principal(dp, (), -560)),
                 "fijas": [fila_suelta(*f) for f in filas_de(())],
                 "fijas2": [fila_suelta(*f) for f in filas_de((("", "peso"),))],
-                "numeros": [suelta(98, lambda dp, n=n: dp.text((x0, 20), str(n), font=serif(66, "Bold"), fill=acento))
+                "numeros": [suelta(98, lambda dp, n=n: dp.text((x0, 20), str(n), font=titular(66, "Bold"), fill=acento))
                             for n in range(1, 6)],
                 "linea": "rgb({},{},{})".format(*suave),
             }}],
