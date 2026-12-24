@@ -27,7 +27,7 @@ if getattr(rec, "VERSION", 0) != 1:  # quedó en memoria una versión vieja: se 
     rec = importlib.reload(rec)
 try:
     import tarjetas
-    if getattr(tarjetas, "VERSION", 0) != 6:
+    if getattr(tarjetas, "VERSION", 0) != 7:
         tarjetas = importlib.reload(tarjetas)
 except Exception:
     tarjetas = None  # si falta tarjetas.py la app funciona igual, solo sin las tarjetas con foto y calendario
@@ -2717,9 +2717,14 @@ def piezas_calendario(nombre, anio, mes, fechas, disponibles, version):
     return tarjetas.datos_calendario(nombre, anio, mes, MESES_LARGOS[mes - 1], fechas, disponibles)
 
 
+@st.cache_data(show_spinner=False, max_entries=60)
+def capas_cambio(total, disponibles, version):
+    return tarjetas.datos_cambio(total, disponibles)
+
+
 @st.fragment  # cambiar de tarjeta, mes o color solo vuelve a cargar esta parte, no toda la página
 def compartir(p: dict, pid: str, c: dict):
-    opciones = (["Mi cambio físico", "Mi mes"] if tarjetas and c["total"] else []) + ["Mi progreso"]
+    opciones = (["Mi cambio físico"] if tarjetas else []) + (["Mi mes"] if tarjetas and c["total"] else []) + ["Mi progreso"]
     cual = opciones[0]
     if len(opciones) > 1:
         cual = st.radio("Tarjeta", opciones, horizontal=True, width="stretch",
@@ -2737,6 +2742,13 @@ def compartir(p: dict, pid: str, c: dict):
                                  format_func=lambda x: f"{MESES_LARGOS[x[1] - 1].capitalize()} {x[0]}")
         poner_editor(piezas_calendario(nombre, anio, mes, tuple(c["dias"]), disponibles, version_tarjetas()),
                      f"mi_plan_{MESES_LARGOS[mes - 1]}_{anio}.png", pid)
+        return
+
+    # Quien aún no cumple su primer día solo tiene el antes y después
+    fotos = "Antes y después" if not c["total"] else st.segmented_control(
+        "Fotos", ["Una foto", "Antes y después"], default="Una foto", key="fotos_tarjeta", label_visibility="collapsed")
+    if fotos == "Antes y después":
+        poner_editor(capas_cambio(c["total"], disponibles, version_tarjetas()), "mi_cambio.jpg", pid, con_foto=True)
         return
 
     dia = c["dias"][-1]  # el último día cumplido, para que los números coincidan con la fecha

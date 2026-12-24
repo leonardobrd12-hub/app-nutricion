@@ -2,6 +2,7 @@
 Tarjetas de Sofía Gauna, Nutrióloga, para historias de Instagram (1080 x 1920).
 
 - calendario_png: los días que la paciente cumplió su menú en el mes.
+- datos_cambio: antes y después, con dos fotos.
 - estilos_foto y editor_html: una foto (su platillo o ella) con su avance. La tarjeta se arma
   en su celular; la foto no se sube ni se guarda en ningún lado.
 El peso y las medidas solo salen si la paciente los elige (medidas); si no, nunca aparecen.
@@ -15,7 +16,7 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont, ImageOps
 
-VERSION = 6  # app.py revisa este número para no quedarse con una versión vieja en memoria
+VERSION = 7  # app.py revisa este número para no quedarse con una versión vieja en memoria
 ANCHO, ALTO = 1080, 1920
 VERDE, CREMA, MENTA = "#2F4A34", "#F7F5EF", "#CFE6D5"
 SUAVE, GRIS, LINEA = "#4F6B57", "#6B7A70", "#5E8B6C"
@@ -390,6 +391,93 @@ def estilos_foto(total: int, este_mes: int, racha: int, fecha: dict, nombre: str
             for n, hacer, zona in lista]
 
 
+# ---------------------------------------------------------------- Antes y después
+def _etiqueta(d, x, y, texto, fondo, color, derecha=False):
+    """Letrero sobre la foto; x es la orilla y la de abajo."""
+    f = _bold(38)
+    ancho = round(d.textlength(texto, font=f)) + 52
+    x = x - ancho if derecha else x
+    d.rectangle((x, y - 72, x + ancho, y), fill=fondo)
+    d.text((x + 26, y - 23), texto, font=f, fill=color, anchor="ls")
+
+
+def _frase_plan(total):
+    return f"{_dias(total)} cumpliendo mi plan" if total else "Con mi plan de alimentación"
+
+
+def _cambio_lado(total, medidas):
+    y1 = 1190 if medidas else 1330
+    img = Image.new("RGBA", (ANCHO, ALTO), CREMA)
+    d = ImageDraw.Draw(img)
+    d.text((76, 382), "Mi cambio", font=_titular(136), fill=VERDE, anchor="ls")
+    hueco = Image.new("L", (ANCHO * 2, ALTO * 2), 0)
+    dh = ImageDraw.Draw(hueco)
+    zonas = [(80, 450, 450, y1 - 450), (550, 450, 450, y1 - 450)]
+    for (x, y, w, h), texto in zip(zonas, ("Antes", "Ahora")):
+        dh.rounded_rectangle((x * 2, y * 2, (x + w) * 2, (y + h) * 2), radius=72, fill=255)
+        d.text((x + w // 2, y1 + 66), texto, font=_sans(46, "Medium"), fill=VERDE, anchor="ms")
+    img.putalpha(ImageOps.invert(hueco.resize((ANCHO, ALTO), Image.LANCZOS)))
+    d = ImageDraw.Draw(img)
+    frase = _frase_plan(total)
+    d.text((80, y1 + 166), frase, font=_ajustar(d, frase, _titular, 56, 920), fill=LINEA, anchor="ls")
+    if medidas:
+        _medidas(d, 80, 1436, 920, medidas, VERDE, SUAVE)
+    _marca(d, 80, 1660, 46, VERDE)
+    return img, [("antes", zonas[0], None), ("ahora", zonas[1], None)]
+
+
+def _cambio_diagonal(total, medidas):
+    y1 = 1130 if medidas else 1260
+    img = Image.new("RGBA", (ANCHO, ALTO), GRAFITO + "00")
+    grande = Image.new("L", (ANCHO * 2, ALTO * 2), 0)
+    ImageDraw.Draw(grande).polygon([(660 * 2, 0), (676 * 2, 0), (420 * 2, y1 * 2), (404 * 2, y1 * 2)], fill=255)
+    img.paste(NARANJA, (0, 0), grande.resize((ANCHO, ALTO), Image.LANCZOS))
+    d = ImageDraw.Draw(img)
+    d.rectangle((0, y1, ANCHO, ALTO), fill=GRAFITO)
+    _etiqueta(d, 0, y1, "Antes", GRAFITO, ACERO)
+    _etiqueta(d, ANCHO, y1, "Ahora", NARANJA, GRAFITO, derecha=True)
+    d.text((74, y1 + 164), "Mi cambio", font=_bold(136), fill=BLANCO, anchor="ls")
+    frase = _frase_plan(total)
+    d.text((80, y1 + 240), frase, font=_ajustar(d, frase, _bold, 48, 920), fill=NARANJA, anchor="ls")
+    if medidas:
+        _medidas(d, 80, 1446, 920, medidas, BLANCO, ACERO)
+    _marca(d, 80, 1660, 44, BLANCO)
+    return img, [("antes", (0, 0, 668, y1), [(0, 0), (668, 0), (412, y1), (0, y1)]),
+                 ("ahora", (412, 0, 668, y1), [(668, 0), (1080, 0), (1080, y1), (412, y1)])]
+
+
+def _cambio_destacada(total, medidas):
+    dy = -150 if medidas else 0
+    fondo = [(0, .35), (.2, 0), (.48, 0), (.68, .88), (1, .96)] if medidas else [(0, .35), (.2, 0), (.56, 0), (.76, .88), (1, .96)]
+    img = _degradado(fondo, "#14251A")
+    d = ImageDraw.Draw(img)
+    x, y, w, h = 80, 840 + dy, 270, 360  # abajo, para no tapar la cara
+    d.rectangle((x - 12, y - 12, x + w + 11, y + h + 83), fill=CREMA)
+    d.rectangle((x, y, x + w - 1, y + h - 1), fill=(0, 0, 0, 0))
+    d.text((x + w // 2, y + h + 56), "Antes", font=_bold(42), fill=VERDE, anchor="ms")
+    d.text((74, 1440 + dy), "Ahora", font=_titular(170), fill=CREMA, anchor="ls")
+    frase = _frase_plan(total)
+    d.text((80, 1530 + dy), frase, font=_ajustar(d, frase, _sans, 46, 920), fill=MENTA, anchor="ls")
+    if medidas:
+        _medidas(d, 80, 1456, 920, medidas, CREMA, MENTA)
+    _marca(d, 80, 1660, 46, CREMA)
+    return img, [("ahora", (0, 0, ANCHO, ALTO), None), ("antes", (x, y, w, h), None)]
+
+
+def datos_cambio(total, resultados) -> dict:
+    """Lo que necesita editor_html para el antes y después. Los huecos van de atrás hacia adelante: (foto, zona, contorno)."""
+    lista = [("Lado a lado", _cambio_lado, (80, 1436, 920), "oscuro"), ("Diagonal", _cambio_diagonal, (80, 1446, 920), "grafito"),
+             ("Destacada", _cambio_destacada, (80, 1456, 920), "claro")]
+    sin = [hacer(total, ()) for _, hacer, _, _ in lista]
+    con = [hacer(total, [("", "")]) for _, hacer, _, _ in lista] if resultados else []
+    with ThreadPoolExecutor(2) as hilos:
+        capas = list(hilos.map(en_datos, [img for img, _ in sin + con])) + [""] * len(lista)
+    return {"resultados": _piezas_resultados(resultados), "estilos": [
+        {"nombre": n, "capa": capas[i], "capa2": capas[i + len(lista)], "huecos": sin[i][1],
+         "huecos2": con[i][1] if con else None, "lugares": _lugares(*lugar), "tono": tono}
+        for i, (n, _, lugar, tono) in enumerate(lista)]}
+
+
 ALTO_EDITOR = 995  # px que ocupa editor_html con foto, sin contar los botones de resultados
 ALTO_RESULTADOS = 235  # lo que ocupan esos botones en un celular
 
@@ -507,26 +595,34 @@ font-size:14.5px;cursor:pointer;-webkit-appearance:none;touch-action:manipulatio
 .r button:focus-visible{outline:3px solid #7FA88A;outline-offset:2px}
 .t{display:flex;gap:8px;position:relative}
 .t #l{flex:1}
+.t.dos .b{padding:13px 4px;font-size:15px}
+.t #l2{flex:1}
 .t #q{flex:none;width:48px;padding:0;font-size:19px}
-#h{text-align:left;background:#EFF6EC;border-radius:18px;padding:12px 16px;margin:0 0 10px;font-size:14.5px;line-height:1.4;color:#1D3327}
-#h ol{margin:0;padding-left:20px}
-#h li+li{margin-top:5px}
-#pv{text-align:left;font-size:14px;line-height:1.4;color:#1D3327;margin:0 2px 12px}
-#pv b{font-weight:600}
+#h,#h2{text-align:left;background:#EFF6EC;border-radius:18px;padding:12px 16px;margin:0 0 10px;font-size:14.5px;line-height:1.4;color:#1D3327}
+#h ol,#h2 ol{margin:0;padding-left:20px}
+#h li+li,#h2 li+li{margin-top:5px}
+#pv,#pv2{text-align:left;font-size:14px;line-height:1.4;color:#1D3327;margin:0 2px 12px}
+#pv b,#pv2 b{font-weight:600}
 #a{font-size:13px;color:#4F6B57;min-height:36px;margin:0}
 </style>
 <div class="r" id="r" hidden><p id="rt">¿Quieres agregar tus resultados?</p><div id="rb" role="group" aria-labelledby="rt"></div>
 <p class="n" id="rn" role="status"></p></div>
 <div class="t" id="t"><input type="file" id="f" accept="image/*"><label class="b" for="f" id="l">Tomar o elegir foto</label>
+<input type="file" id="f2" accept="image/*" hidden><label class="b" for="f2" id="l2" hidden>Foto de ahora</label>
 <button type="button" class="b c" id="q" aria-expanded="false" aria-controls="h" aria-label="Ayuda para poner tu foto">?</button></div>
-<p id="pv"><b>🔒 Tu foto es privada.</b> Nadie la verá ni se guardará: la tarjeta se arma en tu celular y tú decides si la compartes.</p>
+<p id="pv" class="una"><b>🔒 Tu foto es privada.</b> Nadie la verá ni se guardará: la tarjeta se arma en tu celular y tú decides si la compartes.</p>
+<p id="pv2" hidden><b>🔒 Tus fotos son privadas.</b> Nadie las verá ni se guardarán: la tarjeta se arma en tu celular y tú decides si la compartes.</p>
+<div id="h2" hidden><ol><li>Toca <b>Foto de antes</b> y <b>Foto de ahora</b> para elegirlas.</li>
+<li>Mueve cada una con un dedo. Con dos dedos la acercas o alejas.</li>
+<li>Se ven mejor con la misma pose y buena luz.</li>
+<li>Toca <b>Compartir</b> y elige Instagram.</li></ol></div>
 <div id="h" hidden><ol><li>Toca <b>Tomar o elegir foto</b> y usa la cámara o tu galería.</li>
 <li>Muévela con un dedo. Con dos dedos la acercas o alejas.</li>
 <li>Elige el diseño y, si quieres, tus resultados.</li>
 <li>Toca <b>Compartir</b> y elige Instagram.</li></ol></div>
 <div class="e" id="e" role="group" aria-label="Diseño de la tarjeta"></div>
 <canvas id="v" width="1080" height="1920" tabindex="0" aria-label="Vista previa de tu tarjeta. Con foto, muévela con el dedo o las flechas."></canvas>
-<label class="z" id="zl">Acercar <input type="range" id="z" min="1" max="3" step="any" value="1" disabled></label>
+<label class="z" id="zl"><span id="zt">Acercar</span> <input type="range" id="z" min="1" max="3" step="any" value="1" disabled></label>
 <button class="b" id="c" disabled>Compartir</button>
 <button class="b c" id="d" disabled>Descargar imagen</button>
 <p id="a" role="status"></p>
@@ -540,22 +636,39 @@ let elegidos = (memoria.elegidos || []).filter(t => datos.resultados.some(r => r
 const imagen = src => { const i = new Image(); i.onload = () => cambia(); i.src = src; return i; };
 const dibuja = (i, x, y) => { if (i && i.complete && i.naturalWidth) g.drawImage(i, x, y); };
 const quien = t => datos.resultados.find(r => r.texto === t);
-const zona = () => (elegidos.length && estilo.zona2) || estilo.zona || [0, 0, W, H];
+const dos = !!estilos[0].huecos;  // antes y después
+const claves = dos ? ["antes", "ahora"] : ["foto"];
+// Cada foto con su acomodo. activa: la que mueve el control de Acercar
+const fotos = {};
+claves.forEach(k => { fotos[k] = {foto: null, x: 0.5, y: 0.5, z: 1}; });
+let activa = claves[0];
+// Los lugares de la tarjeta donde va una foto, de atrás hacia adelante: [cuál, zona, contorno]
+const huecos = () => dos ? (elegidos.length && estilo.huecos2) || estilo.huecos
+  : [["foto", (elegidos.length && estilo.zona2) || estilo.zona || [0, 0, W, H], null]];
+const faltan = () => claves.filter(k => !fotos[k].foto);
 let estilo = estilos[0];
-let foto = null, x = 0.5, y = 0.5, listo = null, espera = 0, turno = 0, pedido = false;
+let listo = null, espera = 0, turno = 0, pedido = false;
 const di = t => { $("a").textContent = t; };
 function pinta() {
   pedido = false;
-  const [zx, zy, zw, zh] = zona();
   g.fillStyle = "#C3D8C7"; g.fillRect(0, 0, W, H);
-  if (foto) {
-    const e = Math.max(zw / foto.width, zh / foto.height) * $("z").value, w = zw / e, h = zh / e;
-    g.drawImage(foto, (foto.width - w) * x, (foto.height - h) * y, w, h, zx, zy, zw, zh);
-    if (estilo.gris) {  // foto en blanco y negro
-      g.globalCompositeOperation = "saturation"; g.fillStyle = "#808080"; g.fillRect(zx, zy, zw, zh);
-      g.globalCompositeOperation = "source-over";
+  if (conFoto) huecos().forEach(([k, [zx, zy, zw, zh], contorno]) => {
+    const {foto, x, y, z} = fotos[k];
+    g.save(); g.beginPath();
+    if (contorno) contorno.forEach(q => g.lineTo(...q)); else g.rect(zx, zy, zw, zh);
+    g.clip();
+    if (foto) {
+      const e = Math.max(zw / foto.width, zh / foto.height) * z, w = zw / e, h = zh / e;
+      g.drawImage(foto, (foto.width - w) * x, (foto.height - h) * y, w, h, zx, zy, zw, zh);
+    } else if (dos) {  // se ve cuál falta
+      g.fillStyle = k === "antes" ? "#A9C2AE" : "#C3D8C7"; g.fillRect(zx, zy, zw, zh);
+      g.fillStyle = "#2F4A34"; g.font = "600 130px sans-serif"; g.textAlign = "center"; g.fillText("+", zx + zw / 2, zy + zh / 2);
     }
-  }
+    if (foto && estilo.gris) {  // foto en blanco y negro
+      g.globalCompositeOperation = "saturation"; g.fillStyle = "#808080"; g.fillRect(zx, zy, zw, zh);
+    }
+    g.restore();
+  });
   const r = estilo.ranking;
   if (r) {  // tarjeta Mi progreso: el primero va en grande y los demás en la lista
     dibuja(estilo.img, 0, 0);
@@ -573,9 +686,8 @@ function pinta() {
 // Deja lista la imagen final en cuanto el paciente suelta la foto: así Compartir abre al instante
 function cambia() {
   if (!pedido) { pedido = true; requestAnimationFrame(pinta); }
-  if (conFoto && !foto) return;
-  if (foto) { memoria.lugar = [x, y]; memoria.zoom = $("z").value; }
   listo = null; $("c").disabled = $("d").disabled = true;
+  if (conFoto && faltan().length) return;
   const mio = ++turno;
   clearTimeout(espera);
   espera = setTimeout(() => { pinta(); v.toBlob(b => {
@@ -601,11 +713,15 @@ estilos.forEach(s => {
   $("e").appendChild(b);
 });
 if (memoria.estilo) { const i = estilos.findIndex(s => s.nombre === memoria.estilo); if (i > 0) $("e").children[i].click(); }
+if (dos) {
+  $("t").classList.add("dos"); $("f2").hidden = $("l2").hidden = $("pv2").hidden = false; $("pv").hidden = true;
+  $("l").textContent = "Foto de antes"; $("q").setAttribute("aria-controls", "h2");
+}
 if (!conFoto) { $("t").hidden = $("pv").hidden = $("zl").hidden = true; v.setAttribute("aria-label", "Vista previa de tu tarjeta"); di(""); }
 $("e").hidden = estilos.length < 2;
 $("q").addEventListener("click", () => {
-  const abrir = $("h").hidden;
-  $("h").hidden = !abrir; $("q").setAttribute("aria-expanded", abrir); $("q").textContent = abrir ? "×" : "?";
+  const ayuda = $(dos ? "h2" : "h"), abrir = ayuda.hidden;
+  ayuda.hidden = !abrir; $("q").setAttribute("aria-expanded", abrir); $("q").textContent = abrir ? "×" : "?";
   $("q").setAttribute("aria-label", abrir ? "Cerrar ayuda" : "Ayuda para poner tu foto");
 });
 datos.resultados.forEach(r => {
@@ -627,54 +743,88 @@ function marca() {
 }
 if (datos.resultados.length) { $("r").hidden = false; marca(); }
 cambia();
-function conLaFoto() {
-  $("z").disabled = false; v.className = "lista"; $("l").textContent = "Cambiar foto";
-  di("Muévela con un dedo; con dos la acercas."); cambia();
+function activar(k) {
+  activa = k; $("z").value = fotos[k].z; $("z").disabled = !fotos[k].foto;
+  if (dos) $("zt").textContent = `Acercar ${k}`;
 }
-if (conFoto && memoria.foto) {  // regresó de otra tarjeta: su foto sigue aquí
+function conLaFoto(k) {
+  activar(k); v.className = "lista";
+  $(k === "ahora" ? "l2" : "l").textContent = dos ? `Cambiar ${k}` : "Cambiar foto";
+  const f = faltan();
+  di(f.length ? `Falta tu foto de ${f[0]}.` : dos ? "Mueve cada foto con un dedo; con dos la acercas." : "Muévela con un dedo; con dos la acercas.");
+  cambia();
+}
+if (dos) activar("antes");
+const guardadas = memoria.fotos = memoria.fotos || {};
+if (conFoto) claves.filter(k => guardadas[k]).forEach(k => {  // regresó de otra tarjeta: su foto sigue aquí
   const i = new Image();
   i.onload = () => {
-    foto = document.createElement("canvas"); foto.width = i.naturalWidth; foto.height = i.naturalHeight;
-    foto.getContext("2d").drawImage(i, 0, 0);
-    [x, y] = memoria.lugar || [0.5, 0.5]; $("z").value = memoria.zoom || 1; conLaFoto();
+    const c = document.createElement("canvas"); c.width = i.naturalWidth; c.height = i.naturalHeight;
+    c.getContext("2d").drawImage(i, 0, 0);
+    Object.assign(fotos[k], guardadas[k].lugar, {foto: c}); conLaFoto(k);
   };
-  i.src = memoria.foto;
-}
-$("f").addEventListener("change", () => {
-  const archivo = $("f").files[0];
+  i.src = guardadas[k].src;
+});
+function recibe(entrada, k) {
+  const archivo = entrada.files[0];
   if (!archivo) return;
   di("Preparando tu foto…");
   const url = URL.createObjectURL(archivo), img = new Image();
   img.onload = () => {
     // Copia más chica, para que moverla sea fluido aunque la foto sea enorme
-    const k = Math.min(1, Math.max(W * 1.6 / img.naturalWidth, H * 1.6 / img.naturalHeight));
-    foto = document.createElement("canvas");
-    foto.width = Math.round(img.naturalWidth * k); foto.height = Math.round(img.naturalHeight * k);
-    foto.getContext("2d").drawImage(img, 0, 0, foto.width, foto.height);
+    const n = Math.min(1, Math.max(W * 1.6 / img.naturalWidth, H * 1.6 / img.naturalHeight) * (dos ? 0.75 : 1));
+    const c = document.createElement("canvas");
+    c.width = Math.round(img.naturalWidth * n); c.height = Math.round(img.naturalHeight * n);
+    c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
     URL.revokeObjectURL(url);
-    x = y = 0.5; $("z").value = 1; conLaFoto();
-    try { memoria.foto = foto.toDataURL("image/jpeg", 0.9); } catch (_) {}
+    fotos[k] = {foto: c, x: 0.5, y: 0.5, z: 1};
+    try { guardadas[k] = {src: c.toDataURL("image/jpeg", 0.9), lugar: {}}; } catch (_) {}
+    conLaFoto(k);
   };
   img.onerror = () => { URL.revokeObjectURL(url); di("No se pudo abrir esa foto. Prueba con otra en JPG o PNG."); };
   img.src = url;
-  $("f").value = "";
-});
-$("z").addEventListener("input", cambia);
-const limita = n => Math.min(1, Math.max(0, n));
-function mueve(dx, dy) {  // en pixeles de la vista previa
-  const [, , zw, zh] = zona();
-  const e = Math.max(zw / foto.width, zh / foto.height) * $("z").value, f = W / v.clientWidth / e;
-  const sx = foto.width - zw / e, sy = foto.height - zh / e;
-  if (sx > 1) x = limita(x - dx * f / sx);
-  if (sy > 1) y = limita(y - dy * f / sy);
+  entrada.value = "";
+}
+$("f").addEventListener("change", () => recibe($("f"), claves[0]));
+$("f2").addEventListener("change", () => recibe($("f2"), "ahora"));
+function acomodo() {
+  const {x, y, z} = fotos[activa];
+  if (guardadas[activa]) guardadas[activa].lugar = {x, y, z};
   cambia();
 }
+$("z").addEventListener("input", () => { fotos[activa].z = +$("z").value; acomodo(); });
+const limita = n => Math.min(1, Math.max(0, n));
+function mueve(dx, dy) {  // en pixeles de la vista previa
+  const p = fotos[activa], [, [, , zw, zh]] = huecos().find(q => q[0] === activa);
+  if (!p.foto) return;
+  const e = Math.max(zw / p.foto.width, zh / p.foto.height) * p.z, f = W / v.clientWidth / e;
+  const sx = p.foto.width - zw / e, sy = p.foto.height - zh / e;
+  if (sx > 1) p.x = limita(p.x - dx * f / sx);
+  if (sy > 1) p.y = limita(p.y - dy * f / sy);
+  acomodo();
+}
+// Qué foto está debajo del dedo
+function tocada(e) {
+  const r = v.getBoundingClientRect(), px = (e.clientX - r.left) * W / r.width, py = (e.clientY - r.top) * H / r.height;
+  const h = [...huecos()].reverse().find(([, [zx, zy, zw, zh], contorno]) => {
+    const c = new Path2D();
+    if (contorno) contorno.forEach(q => c.lineTo(...q)); else c.rect(zx, zy, zw, zh);
+    return g.isPointInPath(c, px, py);
+  });
+  return h && h[0];
+}
+if (dos) v.addEventListener("click", e => { const k = tocada(e); if (k && !fotos[k].foto) $(k === "ahora" ? "f2" : "f").click(); });
 // Un dedo mueve la foto; dos dedos la acercan, la alejan y también la mueven
 const dedos = new Map();
 const medio = () => { const p = [...dedos.values()]; return [p.reduce((t, q) => t + q[0], 0) / p.length, p.reduce((t, q) => t + q[1], 0) / p.length]; };
 const abertura = () => { const p = [...dedos.values()]; return p.length < 2 ? 0 : Math.hypot(p[0][0] - p[1][0], p[0][1] - p[1][1]); };
 v.addEventListener("pointerdown", e => {
-  if (!foto || dedos.size > 1) return;
+  if (dedos.size > 1) return;
+  if (!dedos.size) {
+    const k = dos ? tocada(e) : "foto";
+    if (!k || !fotos[k].foto) return;
+    if (k !== activa) activar(k);
+  }
   dedos.set(e.pointerId, [e.clientX, e.clientY]);
   try { v.setPointerCapture(e.pointerId); } catch (_) {}
 });
@@ -683,13 +833,13 @@ v.addEventListener("pointermove", e => {
   const m = medio(), d = abertura();
   dedos.set(e.pointerId, [e.clientX, e.clientY]);
   const n = medio(), d2 = abertura();
-  if (d > 10 && d2 > 10) $("z").value = Math.min(3, Math.max(1, $("z").value * d2 / d));
+  if (d > 10 && d2 > 10) $("z").value = fotos[activa].z = Math.min(3, Math.max(1, fotos[activa].z * d2 / d));
   mueve(n[0] - m[0], n[1] - m[1]);
 });
 ["pointerup", "pointercancel"].forEach(t => v.addEventListener(t, e => { dedos.delete(e.pointerId); }));
 v.addEventListener("keydown", e => {
   const p = {ArrowLeft: [-8, 0], ArrowRight: [8, 0], ArrowUp: [0, -8], ArrowDown: [0, 8]}[e.key];
-  if (p && foto) { e.preventDefault(); mueve(...p); }
+  if (p && fotos[activa].foto) { e.preventDefault(); mueve(...p); }
 });
 $("c").addEventListener("click", async () => {
   if (!listo) return;
