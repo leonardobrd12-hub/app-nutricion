@@ -2599,7 +2599,8 @@ def proximas_de(pid: str, citas: pd.DataFrame, ahora: datetime) -> pd.DataFrame:
     ].sort_values("inicio")
 
 
-SECCIONES = ["Inicio", "Menú", "Progreso", "Logros", "Citas"]
+CITAS_EN_APP = False  # True: los pacientes vuelven a ver "Citas" y pueden agendar desde su app
+SECCIONES = ["Inicio", "Menú", "Progreso", "Logros"] + (["Citas"] if CITAS_EN_APP else [])
 ICONOS = {"Inicio": "home", "Menú": "restaurant", "Progreso": "bar_chart", "Logros": "star", "Citas": "calendar_month"}
 
 
@@ -2612,6 +2613,8 @@ def vista_paciente():
     racha = constancia(p["id_paciente"])["racha"]
     st.html(f'<div class="cabeza"><div class="c-marca">{hoja_svg(30, 3)}{MARCA_NOMBRE}</div>'
             + (f'<div class="c-racha">{plural(racha, "día seguido", "días seguidos")}</div>' if racha else "") + "</div>")
+    if st.session_state.get("nav_pac") not in SECCIONES:
+        st.session_state["nav_pac"] = "Inicio"
     seccion = st.radio("Sección", SECCIONES, horizontal=True, width="stretch",
                        label_visibility="collapsed", key="nav_pac",
                        format_func=lambda x: f":material/{ICONOS[x]}: {x}")
@@ -2662,9 +2665,9 @@ def pac_inicio(p: dict, pid: str, ahora: datetime):
     else:
         vacio("🍽️", "Tu nutrióloga aún no te ha asignado un menú.")
 
-    proxima = proximas_de(pid, citas_todas(), ahora)
     cuadro_agua(pid, hoy_iso, meta_agua_menu(m) or meta_agua_de(p))
-    cuadro_cita(proxima)
+    if CITAS_EN_APP:
+        cuadro_cita(proximas_de(pid, citas_todas(), ahora))
     if tarjetas:
         st.button(":material/photo_camera: Crear mi tarjeta para Instagram", key="ir_tarjetas", type="primary",
                   width="stretch", on_click=ir_a, args=("Logros",))
@@ -3770,7 +3773,8 @@ def panel_inicio(pacientes: pd.DataFrame, nombres: dict, telefonos: dict):
             enlace = link_whatsapp(
                 telefonos.get(pid_a, ""),
                 f"Hola {(nombre_a.split() or [''])[0].title()}, ¿cómo vas con tu plan? "
-                "Cuando gustes agenda tu siguiente cita en la app 🌿",
+                + ("Cuando gustes agenda tu siguiente cita en la app 🌿" if CITAS_EN_APP else
+                 "Cuando gustes escríbeme para agendar tu siguiente cita 🌿"),
             )
             if enlace:
                 st.link_button("💬 Escribirle", enlace, width="stretch")
