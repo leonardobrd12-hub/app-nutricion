@@ -34,6 +34,7 @@ except Exception:
 
 # ---------------------------------------------------------------- Marca (logo de Sofía Gauna)
 MARCA_NOMBRE = "Sofía Gauna"
+CEDULA = "15100309"  # cédula profesional: sale arriba en los PDF y el Excel
 MARCA_SUB = "NUTRIÓLOGA"
 CARPETA_APP = os.path.dirname(os.path.abspath(__file__))
 
@@ -484,7 +485,7 @@ MESES = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "
 MESES_LARGOS = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto",
                 "septiembre", "octubre", "noviembre", "diciembre"]
 ORDEN_COMIDAS = ["Desayuno", "Almuerzo", "Colación 1", "Comida", "Colación 2", "Cena", "Indicaciones"]
-COLUMNAS_MENU = ["dia", "comida", "titulo", "platillo", "notas", "kcal", "kcal_dia"]
+COLUMNAS_MENU = ["dia", "comida", "titulo", "platillo", "notas", "kcal", "kcal_dia", "gusto"]  # gusto: SI / NO, solo lo ve la nutrióloga
 COLUMNAS_PACIENTE_EXTRA = [
     "meta_peso", "cambiar_pwd", "acepto_aviso", "estatura_m", "fecha_nacimiento", "meta_agua"
 ]
@@ -1063,9 +1064,45 @@ def vaciar_cuadros(k: str):
             st.session_state[clave] = ""
 
 
-def capturar_semana(actual: pd.DataFrame, tiempos: list[str], k: str) -> list[dict]:
+VERDE_GUSTO, ROJO_GUSTO = "🟢 Le gustó", "🔴 No le gustó"
+COLOR_GUSTO = {"SI": ("#D3F0D6", "#2E8B47"), "NO": ("#FBD5D1", "#C93A2E")}  # fondo, orilla
+
+
+def gusto_de(items: pd.DataFrame) -> str:
+    """SI, NO o vacío: cómo está marcado ese cuadro."""
+    marcas = [g for g in items.get("gusto", pd.Series(dtype=str)).astype(str).str.upper() if g in COLOR_GUSTO]
+    return marcas[0] if marcas else ""
+
+
+def marcar_gusto(fila: int, valor: str):
+    """Se guarda al momento, por detrás."""
+    bd.actualizar_celdas("Menus", fila, {"gusto": valor}, espera=False, quien="panel")
+
+
+def cuadro_marcable(items: pd.DataFrame, texto: str, clave: str, marcar, css: list) -> str:
+    """Pinta el cuadro y, si se están marcando gustos, pone su botón. Regresa la marca que se queda con el platillo."""
+    if not texto.strip():
+        return ""
+    igual = texto.strip() == texto_de(items).strip()  # si cambió el platillo, la marca ya no le toca
+    gusto = gusto_de(items) if igual else ""
+    if gusto:
+        fondo, orilla = COLOR_GUSTO[gusto]
+        c = ".stApp .st-key-" + re.sub(r"[^a-zA-Z0-9_-]", "-", clave)
+        css.append(f"{c} textarea,{c} div:has(> textarea){{background-color:{fondo} !important;}}"
+                f"{c} textarea{{box-shadow:inset 0 0 0 2px {orilla} !important;}}")
+    if marcar:
+        nuevo = "SI" if marcar == VERDE_GUSTO else "NO"
+        quitar = gusto == nuevo
+        st.button("Quitar" if quitar else marcar.split()[0], key=f"g_{clave}", width="stretch", disabled=not igual,
+                  help=None if igual else "Guarda el menú para poder marcar este platillo",
+                  on_click=marcar_gusto, args=(int(items.index[0]) if len(items) else 0, "" if quitar else nuevo))
+    return gusto
+
+
+def capturar_semana(actual: pd.DataFrame, tiempos: list[str], k: str, marcar=None) -> list[dict]:
     """Dibuja la semana como en Canva y devuelve las filas a guardar."""
     st.html(CSS_CUADRICULA)
+    css = []  # colores de los platillos marcados
     anchos = [1.1] + [1] * 7
     filas = []
 
@@ -1092,9 +1129,11 @@ def capturar_semana(actual: pd.DataFrame, tiempos: list[str], k: str) -> list[di
             t = cols[1].text_area(
                 comida, label_visibility="collapsed", height=110, key=f"todos_{k}_{comida}",
             )
+            with cols[1]:
+                gusto = cuadro_marcable(de_c[de_c["dia"] == "Todos"], t, f"todos_{k}_{comida}", marcar, css)
             if t.strip():
                 filas.append({"dia": "Todos", "comida": comida, "titulo": "", "platillo": t.strip(),
-                              "notas": ""})
+                              "notas": "", "gusto": gusto})
         else:
             for col, d in zip(cols[1:], DIAS):
                 _inicial(f"c_{k}_{comida}_{d}", texto_de(items_de(de_c, d, comida)))
@@ -1102,10 +1141,15 @@ def capturar_semana(actual: pd.DataFrame, tiempos: list[str], k: str) -> list[di
                     f"{comida} {d}", label_visibility="collapsed", height=170,
                     key=f"c_{k}_{comida}_{d}",
                 )
+                with col:
+                    gusto = cuadro_marcable(items_de(de_c, d, comida), t, f"c_{k}_{comida}_{d}", marcar, css)
                 if t.strip():
                     filas.append({"dia": d, "comida": comida, "titulo": "", "platillo": t.strip(),
-                                  "notas": ""})
+                                  "notas": "", "gusto": gusto})
         st.write("")
+
+    if css:
+        st.html(f"<style>{''.join(css)}</style>")
 
     # Indicaciones (agua, etc.)
     cols = st.columns([1.1, 7], gap="small")
@@ -1160,6 +1204,7 @@ def menu_excel(m: pd.DataFrame, nombre: str, vigente) -> bytes:
     ws.merge_cells("A2:H2")
     kd = kcal_dia_de(m)
     ws["A2"] = " · ".join(x for x in [
+        f"Nutrióloga {MARCA_NOMBRE}, Céd. Prof. {CEDULA}",
         f"Vigente desde el {vigente:%d/%m/%Y}" if vigente is not None else "",
         f"Kcal diarias: {kd:,}" if kd else "",
     ] if x)
@@ -1700,7 +1745,38 @@ def categoria_imc(valor) -> str:
 
 
 # ================================================================ PDF del menú (formato de la nutrióloga)
-def menu_pdf(m: pd.DataFrame, paciente: dict, fecha_menu, peso=None) -> bytes:
+def _para_pdf(t: str) -> str:
+    """La letra del PDF no trae estas fracciones ni emojis."""
+    for a, b in {"⅓": "1/3", "½": "1/2", "¼": "1/4", "¾": "3/4", "⅔": "2/3", "−": "-", "≥": ">=", "≤": "<="}.items():
+        t = t.replace(a, b)
+    return html.escape(t.encode("cp1252", "ignore").decode("cp1252"))
+
+
+def _cabecera_pdf(derecha: str, ancho_total: float):
+    """Franja verde de arriba: hoja, nombre de la nutrióloga, cédula y, a la derecha, de qué es el documento."""
+    from reportlab.lib import colors
+    from reportlab.lib.styles import ParagraphStyle
+    from reportlab.platypus import Image as ImagenPDF
+    from reportlab.platypus import Paragraph, Table, TableStyle
+
+    responsable = str(st.secrets.get("nombre_nutriologa", "")).strip() or MARCA_NOMBRE
+    e = ParagraphStyle("e", fontName="Helvetica-Bold", fontSize=11, leading=14, textColor=colors.white)
+    tabla = Table(
+        [[ImagenPDF(HOJA_BLANCA, width=22, height=22) if HOJA_BLANCA else "",
+          Paragraph(f"NUTRIÓLOGA {_para_pdf(responsable.upper())}<br/><font size=9>CÉD. PROF. {CEDULA}</font>", e),
+          Paragraph(_para_pdf(derecha), ParagraphStyle("f", parent=e, fontSize=10, alignment=2))]],
+        colWidths=[34, ancho_total * 0.65 - 34, ancho_total * 0.35],
+    )
+    tabla.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#2F4A34")),
+        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+        ("TOPPADDING", (0, 0), (-1, -1), 6), ("BOTTOMPADDING", (0, 0), (-1, -1), 7),
+        ("LEFTPADDING", (0, 0), (-1, -1), 10), ("RIGHTPADDING", (0, 0), (-1, -1), 10),
+    ]))
+    return tabla
+
+
+def menu_pdf(m: pd.DataFrame, paciente: dict, fecha_menu, peso=None, con_gustos=False) -> bytes:
     from io import BytesIO
 
     from reportlab.lib import colors
@@ -1709,11 +1785,7 @@ def menu_pdf(m: pd.DataFrame, paciente: dict, fecha_menu, peso=None) -> bytes:
     from reportlab.lib.styles import ParagraphStyle
     from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
-    def limpio(t: str) -> str:
-        for a, b in {"⅓": "1/3", "½": "1/2", "¼": "1/4", "¾": "3/4", "⅔": "2/3"}.items():
-            t = t.replace(a, b)
-        return html.escape(t)
-
+    limpio = _para_pdf
     verde = colors.HexColor("#5E8B6C")
     verde_osc = colors.HexColor("#36594A")
     verde_cl = colors.HexColor("#E5EFE2")
@@ -1745,11 +1817,6 @@ def menu_pdf(m: pd.DataFrame, paciente: dict, fecha_menu, peso=None) -> bytes:
         return partes
 
     m = menu_limpio(m)
-    responsable = str(st.secrets.get("nombre_nutriologa", "")).upper()
-    cedula = str(st.secrets.get("cedula_profesional", ""))
-    encabezado = f"NUTRIÓLOGA {responsable or MARCA_NOMBRE.upper()}"
-    if cedula:
-        encabezado += f"   CED. PROF. {cedula}"
     fecha_txt = f"{fecha_menu.day} {MESES_LARGOS[fecha_menu.month - 1]} {fecha_menu.year}"
 
     kcal_total = kcal_dia_de(m)
@@ -1778,16 +1845,19 @@ def menu_pdf(m: pd.DataFrame, paciente: dict, fecha_menu, peso=None) -> bytes:
             continue
         r = len(filas)
         textos = [texto_de(items_de(m, d, comida)) for d in DIAS]
+        gustos = [gusto_de(items_de(m, d, comida)) if con_gustos else "" for d in DIAS]
         fila = [Paragraph(limpio(comida.upper()), e_com)]
         i = 0
         while i < 7:
             j = i
-            while j + 1 < 7 and textos[j + 1] == textos[i]:
+            while j + 1 < 7 and (textos[j + 1], gustos[j + 1]) == (textos[i], gustos[i]):
                 j += 1
             fila.append(celda(textos[i], centrado=j > i))
             fila += [""] * (j - i)
             if j > i:
                 estilos.append(("SPAN", (i + 1, r), (j + 1, r)))
+            if gustos[i]:
+                estilos.append(("BACKGROUND", (i + 1, r), (j + 1, r), colors.HexColor(COLOR_GUSTO[gustos[i]][0])))
             i = j + 1
         filas.append(fila)
         estilos.append(("BACKGROUND", (0, r), (0, r), verde_cl))
@@ -1802,22 +1872,7 @@ def menu_pdf(m: pd.DataFrame, paciente: dict, fecha_menu, peso=None) -> bytes:
     tabla.setStyle(TableStyle(estilos))
 
     ancho_total = ancho_com + ancho_dia * 7
-    from reportlab.platypus import Image as ImagenPDF
-
-    hoja = ImagenPDF(HOJA_BLANCA, width=22, height=22) if HOJA_BLANCA else ""
-    cabecera = Table(
-        [[hoja,
-          Paragraph(limpio(encabezado), ParagraphStyle("e", parent=e_head, alignment=TA_LEFT, fontSize=11)),
-          Paragraph(f"Menú: {fecha_txt}", ParagraphStyle("f", parent=e_head, fontSize=10,
-                                                          alignment=2))]],
-        colWidths=[34, ancho_total * 0.7 - 34, ancho_total * 0.3],
-    )
-    cabecera.setStyle(TableStyle([
-        ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#2F4A34")),
-        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-        ("TOPPADDING", (0, 0), (-1, -1), 8), ("BOTTOMPADDING", (0, 0), (-1, -1), 8),
-        ("LEFTPADDING", (0, 0), (-1, -1), 10), ("RIGHTPADDING", (0, 0), (-1, -1), 10),
-    ]))
+    cabecera = _cabecera_pdf(f"Menú: {fecha_txt}", ancho_total)
     fila_datos = Table(
         [[Paragraph(d, e_dato) for d in datos]],
         colWidths=[ancho_total * 0.32] + [ancho_total * 0.17] * 4,
@@ -1835,6 +1890,142 @@ def menu_pdf(m: pd.DataFrame, paciente: dict, fecha_menu, peso=None) -> bytes:
         title=f"Menú {paciente.get('nombre', '')}",
     )
     doc.build([cabecera, fila_datos, Spacer(1, 6), tabla])
+    return salida.getvalue()
+
+
+def _grafica_pdf(titulo: str, unidad: str, serie: list, meta, ancho: float, alto: float = 118):
+    """Línea con sus valores. serie: [(fecha, valor)] ya en orden."""
+    from reportlab.graphics.shapes import Circle, Drawing, Line, PolyLine, Rect, String
+    from reportlab.lib import colors
+
+    verde, gris, linea = (colors.HexColor(c) for c in ("#2E6B45", "#6B7A70", "#DDE7DB"))
+    d = Drawing(ancho, alto)
+    d.add(Rect(0, 0, ancho, alto, rx=6, ry=6, fillColor=colors.white, strokeColor=linea))
+    d.add(String(10, alto - 16, titulo, fontName="Helvetica-Bold", fontSize=9, fillColor=verde))
+    valores = [v for _, v in serie] + ([meta] if meta else [])
+    bajo, alto_v = min(valores), max(valores)
+    hueco = (alto_v - bajo) * 0.12 or 1
+    bajo, alto_v = bajo - hueco, alto_v + hueco
+    x0, x1, y0, y1 = 24, ancho - 24, 26, alto - 38
+    dias = max((serie[-1][0] - serie[0][0]).days, 1)
+    puntos = [(x0 + (x1 - x0) * (f - serie[0][0]).days / dias, y0 + (y1 - y0) * (v - bajo) / (alto_v - bajo)) for f, v in serie]
+    if meta:
+        y = y0 + (y1 - y0) * (meta - bajo) / (alto_v - bajo)
+        d.add(Line(x0, y, x1, y, strokeColor=colors.HexColor("#E08A1E"), strokeWidth=1, strokeDashArray=[4, 3]))
+        d.add(String(ancho - 10, alto - 16, f"Meta {meta:g}{unidad}", fontName="Helvetica", fontSize=8, textAnchor="end",
+                     fillColor=colors.HexColor("#B4690E")))
+    d.add(PolyLine([c for p in puntos for c in p], strokeColor=verde, strokeWidth=1.8))
+    ultimo_x = -99
+    for i, ((x, y), (_, v)) in enumerate(zip(puntos, serie)):
+        d.add(Circle(x, y, 2.6, fillColor=verde, strokeColor=colors.white, strokeWidth=0.8))
+        final = i == len(serie) - 1
+        if final or (x - ultimo_x >= 30 and (i == 0 or puntos[-1][0] - x >= 30)):  # que no se encimen
+            d.add(String(x, y + 6, f"{v:.1f}", fontName="Helvetica-Bold", fontSize=7.5, fillColor=verde, textAnchor="middle"))
+            ultimo_x = x
+    for x, f, ancla in ((x0 - 14, serie[0][0], "start"), (x1 + 14, serie[-1][0], "end")):
+        d.add(String(x, 10, f"{f:%d/%m/%Y}", fontName="Helvetica", fontSize=7.5, fillColor=gris, textAnchor=ancla))
+    return d
+
+
+def expediente_pdf(paciente: dict, med: pd.DataFrame) -> bytes:
+    """Expediente para enviar al paciente: datos, avance, gráficas y todas sus mediciones. Sin las notas privadas."""
+    from io import BytesIO
+
+    from reportlab.lib import colors
+    from reportlab.lib.pagesizes import letter
+    from reportlab.lib.styles import ParagraphStyle
+    from reportlab.platypus import CondPageBreak, KeepTogether, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+
+    verde, claro, crema, linea, tinta = (
+        colors.HexColor(c) for c in ("#5E8B6C", "#E5EFE2", "#F6F0E1", "#C9D8C9", "#33433A"))
+    e = ParagraphStyle("n", fontName="Helvetica", fontSize=9, leading=11.5, textColor=tinta)
+    e_c = ParagraphStyle("c", parent=e, alignment=1)
+    e_b = ParagraphStyle("b", parent=e_c, fontName="Helvetica-Bold")
+    e_h = ParagraphStyle("h", parent=e_b, textColor=colors.white, fontSize=8, leading=10)
+    e_t = ParagraphStyle("t", parent=e, fontName="Helvetica-Bold", fontSize=12, leading=15, spaceBefore=12, spaceAfter=5,
+                         textColor=colors.HexColor("#36594A"))
+    ancho = letter[0] - 60
+
+    def tabla(filas, anchos, repetir=1):
+        t = Table(filas, colWidths=anchos, repeatRows=repetir)
+        t.setStyle(TableStyle([
+            ("BACKGROUND", (0, 0), (-1, 0), verde), ("GRID", (0, 0), (-1, -1), 0.5, linea),
+            ("VALIGN", (0, 0), (-1, -1), "MIDDLE"), ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#F5F9F3")]),
+            ("TOPPADDING", (0, 0), (-1, -1), 4), ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
+            ("LEFTPADDING", (0, 0), (-1, -1), 5), ("RIGHTPADDING", (0, 0), (-1, -1), 5)]))
+        return t
+
+    def con_signo(v, unidad):
+        return "Sin cambio" if abs(v) < 0.05 else f"{v:+.1f}{unidad}"
+
+    edad, est = edad_de(paciente.get("fecha_nacimiento", "")), numero(paciente.get("estatura_m", ""))
+    est = est / 100 if est and est > 3 else est
+    meta = numero(paciente.get("meta_peso", ""))
+    objetivo = str(paciente.get("objetivo", "") or "").strip()
+    datos_p = [("Paciente", str(paciente.get("nombre", ""))), ("Edad", f"{edad} años" if edad else ""),
+               ("Estatura", f"{est:.2f} m" if est else ""), ("Objetivo", objetivo),
+               ("Meta de peso", f"{meta:g} kg" if meta else ""),
+               ("Primera medición", f"{med['fecha'].iloc[0]:%d/%m/%Y}"), ("Última medición", f"{med['fecha'].iloc[-1]:%d/%m/%Y}")]
+    celdas = [Paragraph(f"<b>{k}:</b> {_para_pdf(v)}", e) for k, v in datos_p if v]
+    celdas += [""] * (-len(celdas) % 2)
+    ficha = Table([celdas[i:i + 2] for i in range(0, len(celdas), 2)], colWidths=[ancho / 2] * 2)
+    ficha.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, -1), crema), ("LEFTPADDING", (0, 0), (-1, -1), 10),
+                               ("TOPPADDING", (0, 0), (-1, -1), 4), ("BOTTOMPADDING", (0, 0), (-1, -1), 4)]))
+
+    # Avance: primera y última vez que se midió cada cosa
+    avance, graficas = [], []
+    for nombre, c in METRICAS.items():
+        s = med[["fecha", c]].dropna()
+        if s.empty:
+            continue
+        titulo, unidad = nombre.rsplit(" (", 1)[0], nombre.rsplit("(", 1)[1].rstrip(")")
+        unidad = "%" if unidad == "%" else f" {unidad}"
+        ini, fin = float(s[c].iloc[0]), float(s[c].iloc[-1])
+        varias = len(s) > 1
+        avance.append([titulo, f"{ini:.1f}{unidad}", f"{fin:.1f}{unidad}", con_signo(fin - ini, unidad) if varias else "-"])
+        if c == "peso_kg":
+            a, b = imc(ini, est), imc(fin, est)
+            if a and b:
+                avance.append(["IMC", f"{a:.1f}", f"{b:.1f}", con_signo(b - a, "") if varias else "-"])
+        if varias:
+            graficas.append(_grafica_pdf(titulo, unidad, list(zip(s["fecha"], s[c].astype(float))),
+                                         meta if c == "peso_kg" else None, ancho / 2 - 4))
+    partes = [_cabecera_pdf("Expediente del paciente", ancho), ficha]
+    if avance:
+        partes += [Paragraph("Avance", e_t), tabla(
+            [[Paragraph(x, e_h) for x in ("MEDIDA", "AL INICIO", "ACTUAL", "CAMBIO")]]
+            + [[Paragraph(x, e_b if i == 3 else e_c) for i, x in enumerate(f)] for f in avance], [ancho * .37] + [ancho * .21] * 3)]
+    # Todas las mediciones
+    cols = [(k, c) for k, c in METRICAS.items() if med[c].notna().any()]
+    notas = med["notas"].fillna("").astype(str).str.strip() if "notas" in med else pd.Series("", index=med.index)
+    hay_notas = (notas != "").any()
+    cortos = {"cintura_cm": "ABDOMEN (cm)"}
+    filas = [[Paragraph(x, e_h) for x in ["FECHA"] + [cortos.get(c, k.upper().replace("(KG)", "(kg)").replace("(CM)", "(cm)"))
+                                                     for k, c in cols] + (["NOTAS"] if hay_notas else [])]]
+    for i, f in med.iterrows():
+        filas.append([Paragraph(f"{f['fecha']:%d/%m/%Y}", e_c)]
+                     + [Paragraph("" if pd.isna(f[c]) else f"{f[c]:.1f}", e_c) for _, c in cols]
+                     + ([Paragraph(_para_pdf(notas[i]).replace("\n", "<br/>"), e)] if hay_notas else []))
+    a_fecha, a_notas = 62, ancho * .3 if hay_notas else 0
+    detalle = tabla(filas, [a_fecha] + [(ancho - a_fecha - a_notas) / max(len(cols), 1)] * len(cols) + ([a_notas] if hay_notas else []))
+    partes += [CondPageBreak(110), Paragraph("Mediciones", e_t), detalle]
+    if graficas:
+        graficas += [""] * (len(graficas) % 2)
+        filas_g = [Table([graficas[i:i + 2]], colWidths=[ancho / 2] * 2, style=[
+            ("LEFTPADDING", (0, 0), (0, 0), 0), ("RIGHTPADDING", (0, 0), (0, 0), 4), ("LEFTPADDING", (1, 0), (1, 0), 4),
+            ("RIGHTPADDING", (1, 0), (1, 0), 0), ("TOPPADDING", (0, 0), (-1, -1), 0), ("BOTTOMPADDING", (0, 0), (-1, -1), 8)])
+            for i in range(0, len(graficas), 2)]
+        partes += [KeepTogether([Paragraph("Gráficas", e_t), filas_g[0]]), *filas_g[1:]]
+
+    def pie(lienzo, doc):
+        lienzo.setFont("Helvetica", 8)
+        lienzo.setFillColor(colors.HexColor("#6B7A70"))
+        lienzo.drawString(30, 20, f"Generado el {ahora_mx():%d/%m/%Y}")
+        lienzo.drawRightString(letter[0] - 30, 20, f"Página {doc.page}")
+
+    salida = BytesIO()
+    SimpleDocTemplate(salida, pagesize=letter, leftMargin=24, rightMargin=24, topMargin=26, bottomMargin=36,
+                      title=f"Expediente {paciente.get('nombre', '')}").build(partes, onFirstPage=pie, onLaterPages=pie)
     return salida.getvalue()
 
 
@@ -3626,6 +3817,119 @@ def elegir_paciente(pacientes: pd.DataFrame, clave: str, etiqueta_fija: bool = F
     return pid
 
 
+@st.fragment  # escribir o marcar un cuadro solo recarga esta parte
+def captura_menu(pid: str, nombre_pac: str, pacientes: pd.DataFrame):
+    if bd.fallo("panel"):
+        st.warning("No se guardó tu última marca. Revisa tu conexión y vuelve a ponerla.")
+    menus = leer("Menus")
+    todos = (
+        menus[menus["id_paciente"] == pid].copy() if not menus.empty else pd.DataFrame()
+    )
+    if todos.empty:
+        actual = pd.DataFrame(columns=COLUMNAS_MENU)
+        todos = pd.DataFrame(columns=["fecha_iso"])
+        version = "nuevo"
+    else:
+        todos["fecha_iso"] = todos["fecha_inicio"].apply(fecha_iso)
+        version = max(todos["fecha_iso"])
+        actual = menu_limpio(todos[todos["fecha_iso"] == version])
+
+    presentes = [c for c in ORDEN_COMIDAS[:-1] if c in set(actual["comida"])]
+    elegidos = st.multiselect(
+        "Tiempos de comida",
+        ORDEN_COMIDAS[:-1],
+        default=presentes or ["Almuerzo", "Colación 1", "Comida", "Colación 2", "Cena"],
+        key=f"tiempos_{pid}_{version}",
+    )
+    tiempos = [c for c in ORDEN_COMIDAS[:-1] if c in elegidos]
+
+    ronda = st.session_state.get(f"ronda_menu_{pid}", 0)
+    k_menu = f"{pid}_{version}_{ronda}"
+    _inicial(f"kcal_dia_{k_menu}", kcal_dia_de(actual))
+    ck, _ = st.columns([1, 3])
+    kcal_dia = ck.number_input(
+        "🔥 Kcal diarias", min_value=0, step=50, key=f"kcal_dia_{k_menu}",
+        placeholder="Ej. 1500",
+    )
+    marcar = None
+    if version != "nuevo":
+        marcar = st.segmented_control(
+            "¿Qué le gustó al paciente?", [VERDE_GUSTO, ROJO_GUSTO], key=f"marcar_{pid}",
+            help="Elige un color y toca el botón debajo de cada platillo. Se guarda solo y el paciente no lo ve.",
+        )
+        if marcar:
+            st.caption(f"Toca {marcar.split()[0]} debajo de cada platillo. Para terminar, vuelve a tocar "
+                       f"**{marcar[2:]}** aquí arriba.")
+    filas = capturar_semana(actual, tiempos, k_menu, marcar)
+    for f in filas:
+        f["kcal_dia"] = int(kcal_dia) if kcal_dia else ""
+    st.button(
+        "🧹 Vaciar todos los cuadros", key=f"vaciar_{k_menu}",
+        on_click=vaciar_cuadros, args=(k_menu,),
+        help="Deja la semana en blanco para escribir un menú nuevo desde cero",
+    )
+
+    agua_meta = meta_agua_menu(pd.DataFrame(filas)) if filas else None
+    if agua_meta:
+        st.caption(f"💧 Meta de agua en la app del paciente: **{ml_texto(agua_meta)}** al día")
+
+    with st.expander("👀 Vista previa (como lo verá el paciente)"):
+        if filas:
+            st.html(menu_semana_html(pd.DataFrame(filas)))
+        else:
+            st.caption("Aún no hay nada escrito.")
+
+    c1, c2 = st.columns([1, 2], vertical_alignment="bottom")
+    inicio = c1.date_input(
+        "Vigente a partir de", value=ahora_mx().date(), format="DD/MM/YYYY"
+    )
+    if c2.button("💾 Guardar menú", type="primary", width="stretch"):
+        if not filas:
+            st.error("El menú está vacío.")
+        else:
+            # Si ya existe un menú con esa misma fecha, se reemplaza
+            if (todos["fecha_iso"] == str(inicio)).any():
+                borrar_menu(pid, str(inicio))
+            agregar_filas("Menus", [
+                {"id_paciente": pid, "fecha_inicio": str(inicio), **f} for f in filas
+            ])
+            st.session_state[f"ronda_menu_{pid}"] = ronda + 1  # recargar los cuadros
+            st.toast("Menú guardado ✅")
+            st.rerun()
+
+    if version != "nuevo":
+        if st.toggle(
+            f"🗑️ Borrar el menú guardado del {pd.to_datetime(version):%d/%m/%Y}",
+            key=f"mostrar_borrar_menu_{k_menu}",
+        ):
+            st.warning(
+                "Se borra ese menú de forma permanente. Si el paciente tiene un menú anterior, "
+                "volverá a ver ese."
+            )
+            if st.button("Sí, borrar este menú", type="primary", key=f"borrar_menu_{k_menu}"):
+                borrar_menu(pid, version)
+                st.session_state[f"ronda_menu_{pid}"] = ronda + 1
+                st.toast("Menú borrado")
+                st.rerun()
+
+    if version != "nuevo":
+        fila_p = pacientes[pacientes["id_paciente"] == pid].iloc[0].to_dict()
+        fecha_v = pd.to_datetime(version)
+        con_color = bool(actual["gusto"].isin(list(COLOR_GUSTO)).any()) and st.checkbox(
+            "Poner los colores en el PDF", key=f"color_pdf_{pid}", help="Si lo vas a enviar al paciente, déjalo sin marcar")
+        try:
+            pdf = bd.recordar(
+                ("pdf_panel", pid, version, con_color, *(bd.version(h) for h in ("Menus", "Mediciones", "Pacientes"))),
+                lambda: menu_pdf(actual, fila_p, fecha_v, ultimo_peso(pid), con_color))
+            st.download_button(
+                f"📄 Descargar PDF del menú guardado ({fecha_v:%d/%m/%Y})", pdf,
+                file_name=f"{nombre_pac.upper()}. {fecha_v:%d-%m-%Y}.pdf",
+                mime="application/pdf", width="stretch", key=f"pdf_admin_menu_{pid}",
+            )
+        except ImportError:
+            st.caption("Para el PDF instala: py -m pip install reportlab")
+
+
 def panel_nutriologa():
     col_titulo, col_act, col_salir = st.columns([7, 1, 1], vertical_alignment="center")
     with col_titulo:
@@ -4004,6 +4308,19 @@ def panel_nutriologa():
                     resumen.append(f"meta {meta:g} kg")
                 if resumen:
                     st.caption(" · ".join(resumen))
+                nombre_exp = str(fila_p.get("nombre", pid)).strip()
+                try:
+                    st.download_button(
+                        "📄 Descargar expediente (PDF)",
+                        bd.recordar(("expediente", pid, str(ahora_mx().date()), bd.version("Mediciones"), bd.version("Pacientes")),
+                                    lambda: expediente_pdf(fila_p.to_dict(), med)),
+                        file_name=f"EXPEDIENTE {nombre_exp.upper()}. {ahora_mx():%d-%m-%Y}.pdf",
+                        mime="application/pdf", width="stretch", key=f"pdf_expediente_{pid}",
+                        help="Para imprimir o enviar al paciente. Lleva sus datos, avance, gráficas y mediciones; "
+                             "no lleva tus notas privadas.",
+                    )
+                except ImportError:
+                    st.caption("Para el PDF instala: py -m pip install reportlab")
                 graficas_apiladas(med, meta)
                 tabla = med.drop(columns=["id_paciente"]).iloc[::-1].copy()
                 tabla["fecha"] = tabla["fecha"].dt.strftime("%d/%m/%Y")
@@ -4022,101 +4339,7 @@ def panel_nutriologa():
             sub_captura, sub_pdf = st.tabs(["✏️ Capturar menú", "📄 PDF de Canva"])
 
             with sub_captura:
-                menus = leer("Menus")
-                todos = (
-                    menus[menus["id_paciente"] == pid].copy() if not menus.empty else pd.DataFrame()
-                )
-                if todos.empty:
-                    actual = pd.DataFrame(columns=COLUMNAS_MENU)
-                    todos = pd.DataFrame(columns=["fecha_iso"])
-                    version = "nuevo"
-                else:
-                    todos["fecha_iso"] = todos["fecha_inicio"].apply(fecha_iso)
-                    version = max(todos["fecha_iso"])
-                    actual = menu_limpio(todos[todos["fecha_iso"] == version])
-
-                presentes = [c for c in ORDEN_COMIDAS[:-1] if c in set(actual["comida"])]
-                elegidos = st.multiselect(
-                    "Tiempos de comida",
-                    ORDEN_COMIDAS[:-1],
-                    default=presentes or ["Almuerzo", "Colación 1", "Comida", "Colación 2", "Cena"],
-                    key=f"tiempos_{pid}_{version}",
-                )
-                tiempos = [c for c in ORDEN_COMIDAS[:-1] if c in elegidos]
-
-                ronda = st.session_state.get(f"ronda_menu_{pid}", 0)
-                k_menu = f"{pid}_{version}_{ronda}"
-                _inicial(f"kcal_dia_{k_menu}", kcal_dia_de(actual))
-                ck, _ = st.columns([1, 3])
-                kcal_dia = ck.number_input(
-                    "🔥 Kcal diarias", min_value=0, step=50, key=f"kcal_dia_{k_menu}",
-                    placeholder="Ej. 1500",
-                )
-                filas = capturar_semana(actual, tiempos, k_menu)
-                for f in filas:
-                    f["kcal_dia"] = int(kcal_dia) if kcal_dia else ""
-                st.button(
-                    "🧹 Vaciar todos los cuadros", key=f"vaciar_{k_menu}",
-                    on_click=vaciar_cuadros, args=(k_menu,),
-                    help="Deja la semana en blanco para escribir un menú nuevo desde cero",
-                )
-
-                agua_meta = meta_agua_menu(pd.DataFrame(filas)) if filas else None
-                if agua_meta:
-                    st.caption(f"💧 Meta de agua en la app del paciente: **{ml_texto(agua_meta)}** al día")
-
-                with st.expander("👀 Vista previa (como lo verá el paciente)"):
-                    if filas:
-                        st.html(menu_semana_html(pd.DataFrame(filas)))
-                    else:
-                        st.caption("Aún no hay nada escrito.")
-
-                c1, c2 = st.columns([1, 2], vertical_alignment="bottom")
-                inicio = c1.date_input(
-                    "Vigente a partir de", value=ahora_mx().date(), format="DD/MM/YYYY"
-                )
-                if c2.button("💾 Guardar menú", type="primary", width="stretch"):
-                    if not filas:
-                        st.error("El menú está vacío.")
-                    else:
-                        # Si ya existe un menú con esa misma fecha, se reemplaza
-                        if (todos["fecha_iso"] == str(inicio)).any():
-                            borrar_menu(pid, str(inicio))
-                        agregar_filas("Menus", [
-                            {"id_paciente": pid, "fecha_inicio": str(inicio), **f} for f in filas
-                        ])
-                        st.session_state[f"ronda_menu_{pid}"] = ronda + 1  # recargar los cuadros
-                        st.toast("Menú guardado ✅")
-                        st.rerun()
-
-                if version != "nuevo":
-                    if st.toggle(
-                        f"🗑️ Borrar el menú guardado del {pd.to_datetime(version):%d/%m/%Y}",
-                        key=f"mostrar_borrar_menu_{k_menu}",
-                    ):
-                        st.warning(
-                            "Se borra ese menú de forma permanente. Si el paciente tiene un menú anterior, "
-                            "volverá a ver ese."
-                        )
-                        if st.button("Sí, borrar este menú", type="primary", key=f"borrar_menu_{k_menu}"):
-                            borrar_menu(pid, version)
-                            st.session_state[f"ronda_menu_{pid}"] = ronda + 1
-                            st.toast("Menú borrado")
-                            st.rerun()
-
-                if version != "nuevo":
-                    fila_p = pacientes[pacientes["id_paciente"] == pid].iloc[0].to_dict()
-                    try:
-                        st.download_button(
-                            f"📄 Descargar PDF del menú guardado ({pd.to_datetime(version):%d/%m/%Y})",
-                            menu_pdf(actual, fila_p, pd.to_datetime(version), ultimo_peso(pid)),
-                            file_name=f"{nombre_pac.upper()}. {pd.to_datetime(version):%d-%m-%Y}.pdf",
-                            mime="application/pdf",
-                            width="stretch",
-                            key=f"pdf_admin_menu_{pid}",
-                        )
-                    except ImportError:
-                        st.caption("Para el PDF instala: py -m pip install reportlab")
+                captura_menu(pid, nombre_pac, pacientes)
 
             with sub_pdf:
                 archivo = pdf_de(pid, nombre_pac)
