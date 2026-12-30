@@ -16,7 +16,7 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont, ImageOps
 
-VERSION = 7  # app.py revisa este número para no quedarse con una versión vieja en memoria
+VERSION = 8  # app.py revisa este número para no quedarse con una versión vieja en memoria
 ANCHO, ALTO = 1080, 1920
 VERDE, CREMA, MENTA = "#2F4A34", "#F7F5EF", "#CFE6D5"
 SUAVE, GRIS, LINEA = "#4F6B57", "#6B7A70", "#5E8B6C"
@@ -544,6 +544,68 @@ def datos_calendario(nombre, anio, mes, nombre_mes, fechas, resultados) -> dict:
         for n, g, tono in (("Clásico", False, "oscuro"), ("Grafito", True, "grafito"))]}
 
 
+# ---------------------------------------------------------------- Mi avance (la que manda la nutrióloga)
+AVANCE = {
+    "Colores": {"fondo": "#FFFFFF", "tinta": "#1D3327", "suave": "#55695D", "caja": "#DDEFD8", "numero": "#1F5B3A", "texto": "#1D3327",
+                "linea": "#1F6B3E", "cuadros": ("#DCEEFB", "#FFF0B8", "#FFE4DB"), "c_tinta": "#1D3327", "c_suave": "#44584C", "marca": "#1F5B3A"},
+    "Verde y negro": {"fondo": "#0F1311", "tinta": "#FFFFFF", "suave": "#A7B5AC", "caja": "#1F5B3A", "numero": "#FFFFFF", "texto": "#DDEFD8",
+                      "linea": "#DDEFD8", "cuadros": ("#1D2420",) * 3, "c_tinta": "#DDEFD8", "c_suave": "#A7B5AC", "marca": "#FFFFFF"},
+}
+
+
+def _con_signo(v, unidad):
+    return "Sin cambio" if abs(v) < 0.05 else f"{'−' if v < 0 else '+'}{abs(v):.1f}{unidad}"
+
+
+def _avance(c, peso, medidas, periodo, cedula):
+    """peso: [(días desde la primera, kg)]. medidas: hasta 3 de (nombre, inicio, actual, unidad)."""
+    img = Image.new("RGB", (ANCHO, ALTO), c["fondo"])
+    n = len(medidas)
+    y1 = 1130 if n else 1440
+    # Figuras al doble de tamaño, para que las curvas queden lisas
+    capa = Image.new("RGBA", (ANCHO * 2, ALTO * 2))
+    d2 = ImageDraw.Draw(capa)
+    d2.rounded_rectangle((120, 1000, 2040, y1 * 2), radius=112, fill=c["caja"])
+    w = (960 - 22 * (n - 1)) / n if n else 0
+    xs = [60 + i * (w + 22) for i in range(n)]
+    for x, color in zip(xs, c["cuadros"]):
+        d2.rounded_rectangle((x * 2, 2320, (x + w) * 2, 2900), radius=96, fill=color)
+    valores = [v for _, v in peso]
+    bajo, alto, dias = min(valores), max(valores), peso[-1][0] or 1
+    arriba, abajo = 850, y1 - 80
+    pts = [(135 + 810 * x / dias, abajo - (abajo - arriba) * ((v - bajo) / (alto - bajo) if alto > bajo else 0.5)) for x, v in peso]
+    d2.line([(x * 2, y * 2) for x, y in pts], fill=c["linea"], width=18, joint="curve")
+    r = 26 if len(pts) < 16 else 16
+    for x, y in pts:
+        d2.ellipse((x * 2 - r, y * 2 - r, x * 2 + r, y * 2 + r), fill=c["linea"], outline=c["caja"], width=7)
+    capa = capa.resize((ANCHO, ALTO), Image.LANCZOS)
+    img.paste(capa, (0, 0), capa)
+
+    d = ImageDraw.Draw(img)
+    d.text((70, 370), "Mi avance", font=_bold(150), fill=c["tinta"], anchor="ls")
+    d.text((78, 440), periodo, font=_sans(38), fill=c["suave"], anchor="ls")
+    ini, fin = valores[0], valores[-1]
+    cambio = _con_signo(fin - ini, " kg")
+    d.text((108, 660), cambio, font=_ajustar(d, cambio, _bold, 136, 640), fill=c["numero"], anchor="ls")
+    d.text((116, 724), f"De {ini:.1f} a {fin:.1f} kg", font=_sans(40, "Medium"), fill=c["texto"], anchor="ls")
+    for (x, y), v in ((pts[0], ini), (pts[-1], fin)):
+        d.text((x, y - 28), f"{v:.1f}", font=_bold(32), fill=c["numero"], anchor="ms")
+    for x, (nombre, a, b, u) in zip(xs, medidas):
+        d.text((x + 34, 1226), nombre, font=_ajustar(d, nombre, lambda k: _sans(k, "Medium"), 34, w - 50), fill=c["c_tinta"], anchor="ls")
+        texto = _con_signo(b - a, u)
+        d.text((x + 34, 1326), texto, font=_ajustar(d, texto, _bold, 60, w - 60), fill=c["c_tinta"], anchor="ls")
+        d.text((x + 34, 1392), f"{a:g} a {b:g}{u}", font=_sans(30), fill=c["c_suave"], anchor="ls")
+    _marca(d, 78, 1600, 46, c["marca"])
+    d.text((1000, 1600), f"Céd. Prof. {cedula}", font=_sans(30), fill=c["suave"], anchor="rs")
+    return img
+
+
+def datos_avance(peso, medidas, periodo, cedula, emoji) -> dict:
+    # El emoji lo dibuja el navegador, porque el servidor no tiene esa letra
+    return {"resultados": [], "ayuda": False, "estilos": [
+        {"nombre": n, "capa": en_datos(_avance(c, peso, medidas, periodo, cedula)), "emoji": [emoji, 905, 640, 150]} for n, c in AVANCE.items()]}
+
+
 def editor_html(datos: dict, nombre_archivo: str, clave: str, con_foto: bool = True, maximo: int = 3) -> str:
     """
     Arma la tarjeta en el navegador del paciente: elegir resultados, diseño y foto es inmediato.
@@ -554,7 +616,7 @@ def editor_html(datos: dict, nombre_archivo: str, clave: str, con_foto: bool = T
     pagina = EDITOR
     for marca, valor in cambios.items():
         pagina = pagina.replace(marca, valor.replace("</", "<\\/"))
-    return pagina + AYUDA_INSTAGRAM + AJUSTE
+    return pagina + (AYUDA_INSTAGRAM if datos.get("ayuda", True) else "") + AJUSTE
 
 
 # Si el navegador lo permite, el recuadro toma justo el alto que necesita
@@ -681,6 +743,11 @@ function pinta() {
   } else {
     dibuja(elegidos.length ? estilo.img2 : estilo.img, 0, 0);
     elegidos.forEach((t, i) => dibuja(quien(t).tonos[estilo.tono], ...estilo.lugares[i]));
+    if (estilo.emoji) {
+      const [cual, ex, ey, tam] = estilo.emoji;
+      g.save(); g.font = `${tam}px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif`;
+      g.textAlign = "center"; g.textBaseline = "middle"; g.fillStyle = "#000"; g.fillText(cual, ex, ey); g.restore();
+    }
   }
 }
 // Deja lista la imagen final en cuanto el paciente suelta la foto: así Compartir abre al instante
@@ -844,10 +911,10 @@ v.addEventListener("keydown", e => {
 $("c").addEventListener("click", async () => {
   if (!listo) return;
   if (!(navigator.canShare && navigator.canShare({files: [listo]}))) {
-    di("Este navegador no permite compartir directo. Descarga la imagen y súbela a tu historia."); return;
+    di("Este navegador no permite compartir directo. Descarga la imagen y compártela desde ahí."); return;
   }
   try { await navigator.share({files: [listo]}); }
-  catch (e) { if (e.name !== "AbortError") di("No se pudo abrir Compartir. Descarga la imagen y súbela a tu historia."); }
+  catch (e) { if (e.name !== "AbortError") di("No se pudo abrir Compartir. Descarga la imagen y compártela desde ahí."); }
 });
 $("d").addEventListener("click", () => {
   if (!listo) return;
@@ -873,10 +940,10 @@ const archivo = new File([bytes], {json.dumps(nombre_archivo)}, {{type: {json.du
 const aviso = document.getElementById("a");
 document.getElementById("c").addEventListener("click", async () => {{
   if (!(navigator.canShare && navigator.canShare({{files: [archivo]}}))) {{
-    aviso.textContent = "Este navegador no permite compartir directo. Descarga la imagen y súbela a tu historia.";
+    aviso.textContent = "Este navegador no permite compartir directo. Descarga la imagen y compártela desde ahí.";
     return;
   }}
   try {{ await navigator.share({{files: [archivo]}}); }}
-  catch (e) {{ if (e.name !== "AbortError") aviso.textContent = "No se pudo abrir Compartir. Descarga la imagen y súbela a tu historia."; }}
+  catch (e) {{ if (e.name !== "AbortError") aviso.textContent = "No se pudo abrir Compartir. Descarga la imagen y compártela desde ahí."; }}
 }});
 </script>""" + (OSCURO if oscuro else "") + AYUDA_INSTAGRAM

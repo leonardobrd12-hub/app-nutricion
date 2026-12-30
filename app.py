@@ -28,7 +28,7 @@ if getattr(rec, "VERSION", 0) != 1:  # quedó en memoria una versión vieja: se 
     rec = importlib.reload(rec)
 try:
     import tarjetas
-    if getattr(tarjetas, "VERSION", 0) != 7:
+    if getattr(tarjetas, "VERSION", 0) != 8:
         tarjetas = importlib.reload(tarjetas)
 except Exception:
     tarjetas = None  # si falta tarjetas.py la app funciona igual, solo sin las tarjetas con foto y calendario
@@ -2947,6 +2947,54 @@ def capas_cambio(total, disponibles, version):
     return tarjetas.datos_cambio(total, disponibles)
 
 
+@st.cache_data(show_spinner=False, max_entries=60)
+def capas_avance(peso, medidas, periodo, cedula, emoji, version):
+    return tarjetas.datos_avance(peso, medidas, periodo, cedula, emoji)
+
+
+def emoji_avance(ini: float, fin: float, meta, objetivo: str) -> str:
+    """🎉 llegó a su meta, 💪 va avanzando, 🌱 apenas empieza o va parejo."""
+    if meta and (abs(fin - meta) < 0.1 or (ini - meta) * (fin - meta) < 0):
+        return "🎉"
+    if meta:
+        avanzo = abs(ini - meta) - abs(fin - meta)
+    else:
+        subir = re.search(r"m[uú]sculo|masa|subir|ganar|aumentar", objetivo.lower())
+        avanzo = fin - ini if subir else ini - fin
+    return "💪" if avanzo >= 0.1 else "🌱"
+
+
+@st.fragment
+def imagen_avance(pid: str, paciente: dict, med: pd.DataFrame):
+    """La imagen que la nutrióloga le manda a su paciente."""
+    peso = med[["fecha", "peso_kg"]].dropna()
+    if not tarjetas or len(peso) < 2:
+        st.caption("La imagen para compartir aparece cuando el paciente tiene dos mediciones de peso.")
+        return
+    if not st.toggle("📲 Crear imagen de su avance para compartir", key=f"imagen_{pid}"):
+        return
+    medidas = {}
+    for nombre, c, unidad in (("Abdomen", "cintura_cm", " cm"), ("Cadera", "cadera_cm", " cm"), ("Grasa", "grasa_pct", "%"),
+                              ("Músculo", "musculo_pct", "%"), ("Músculo (kg)", "musculo_kg", " kg")):
+        serie = med[c].dropna()
+        if len(serie) > 1:
+            medidas[nombre] = (nombre, round(float(serie.iloc[0]), 1), round(float(serie.iloc[-1]), 1), unidad)
+    elegidas = []
+    if medidas:
+        elegidas = st.pills("Medidas que salen además del peso (máximo 3)", list(medidas), selection_mode="multi",
+                            default=list(medidas)[:3], key=f"medidas_img_{pid}") or []
+        if len(elegidas) > 3:
+            st.caption("Solo caben 3. Quita una para cambiarla por otra.")
+        elegidas = [x for x in medidas if x in elegidas][:3]
+    a, b = peso["fecha"].iloc[0], peso["fecha"].iloc[-1]
+    corta = lambda f: f"{f.day} {MESES[f.month - 1]} {f.year}"  # noqa: E731
+    kilos = tuple(((f - a).days, round(float(v), 1)) for f, v in zip(peso["fecha"], peso["peso_kg"]))
+    emoji = emoji_avance(kilos[0][1], kilos[-1][1], numero(paciente.get("meta_peso", "")), str(paciente.get("objetivo", "") or ""))
+    nombre = normalizar_nombre(str(paciente.get("nombre", pid))).replace(" ", "_") or pid
+    poner_editor(capas_avance(kilos, tuple(medidas[x] for x in elegidas), f"{corta(a)} al {corta(b)}", CEDULA, emoji,
+                              version_tarjetas()), f"avance_{nombre}.png", f"panel_{pid}")
+
+
 @st.fragment  # cambiar de tarjeta, mes o color solo vuelve a cargar esta parte, no toda la página
 def compartir(p: dict, pid: str, c: dict):
     opciones = (["Mi cambio físico"] if tarjetas else []) + (["Mi mes"] if tarjetas and c["total"] else []) + ["Mi progreso"]
@@ -4372,6 +4420,7 @@ def panel_nutriologa():
                     )
                 except ImportError:
                     st.caption("Para el PDF instala: py -m pip install reportlab")
+                imagen_avance(pid, fila_p.to_dict(), med)
                 graficas_apiladas(med, meta)
                 tabla = med.drop(columns=["id_paciente"]).iloc[::-1].copy()
                 tabla["fecha"] = tabla["fecha"].dt.strftime("%d/%m/%Y")
