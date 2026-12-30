@@ -2747,7 +2747,13 @@ def ponte_al_dia(pid: str, ahora: datetime):
             st.pills("¿Qué otras comidas hiciste?" if hechas else "¿Qué comidas hiciste?", faltan, selection_mode="multi", key=clave)
             st.button("Guardar esas comidas", key=f"dia_guardar_{f}", width="stretch", on_click=guardar_parcial, args=(pid, dia, clave))
         elif len(pendientes) > 1:
-            st.button(f"Seguí mi plan los {len(pendientes)} días que faltan", key="dia_todos", width="stretch",
+            n = len(pendientes)
+            if [(ahora.date() - d).days for d, _, _ in pendientes] == list(range(1, n + 1)):
+                cuales = f"los últimos {n} días"
+            else:  # hay días de en medio que sí registró: se dicen por su nombre
+                nombres = [f"el {DIAS[d.weekday()].lower()}" for d, _, _ in pendientes]
+                cuales = ", ".join(nombres[:-1]) + " y " + nombres[-1]
+            st.button(f"Seguí mi plan {cuales}", key="dia_todos", width="stretch",
                       on_click=anotar_dias, args=(pid, [(d, x) for d, x, _ in pendientes]))
 
 
