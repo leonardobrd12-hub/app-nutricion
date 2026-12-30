@@ -8,12 +8,13 @@ Aquí no hay Streamlit ni Google Sheets: solo cuentas.
 from collections import Counter
 from datetime import date, timedelta
 
-VERSION = 1  # app.py revisa este número para no quedarse con una versión vieja en memoria
+VERSION = 2  # app.py revisa este número para no quedarse con una versión vieja en memoria
 
 # ---- Lo que puedes cambiar a tu gusto ----
 META_RETO = 20          # días cumplidos en el mes para completar el reto
-DIAS_POR_DESCANSO = 7   # cada cuántos días de racha se gana un descanso
-MAX_DESCANSOS = 1       # descansos que se pueden tener guardados
+DIAS_POR_DESCANSO = 5   # cada cuántos días de racha se gana un descanso
+MAX_DESCANSOS = 2       # descansos que se pueden tener guardados
+DIAS_AL_DIA = 5         # hasta cuántos días atrás se le pregunta a la paciente si siguió su plan
 
 NIVELES = [  # (días cumplidos en total, emoji, nombre). El nivel nunca baja.
     (0, "🤍", "Por empezar"), (1, "🌰", "Semilla"), (7, "🌱", "Brote"),
@@ -38,6 +39,7 @@ def calcular_racha(cumplidos, sin_menu, hoy: date) -> dict:
     cumplidos: fechas en que marcó al menos el 80% de sus comidas.
     sin_menu: fechas en que su plan no tenía comidas (no cuentan ni a favor ni en contra).
     - El día de hoy no rompe la racha.
+    - Los días por los que todavía se le puede preguntar tampoco la rompen (vienen en sin_menu).
     - Un día sin cumplir gasta un descanso; sin descansos, la racha vuelve a cero.
     """
     cumplidos = {d for d in cumplidos if d <= hoy}

@@ -24,7 +24,7 @@ import recompensas as rec
 
 if getattr(bd, "VERSION", 0) != 2:  # quedó en memoria una versión vieja: se vuelve a leer el archivo
     bd = importlib.reload(bd)
-if getattr(rec, "VERSION", 0) != 1:  # quedó en memoria una versión vieja: se vuelve a leer el archivo
+if getattr(rec, "VERSION", 0) != 2:  # quedó en memoria una versión vieja: se vuelve a leer el archivo
     rec = importlib.reload(rec)
 try:
     import tarjetas
@@ -381,7 +381,10 @@ section.main, .main, [role="tabpanel"], [data-baseweb="tab-panel"] {
 .cuadro-t { font-size:.98rem; line-height:1.3; color:#1D3327; }
 .st-key-cuadro_agua, .st-key-cuadro_cita { border-radius:26px; padding:16px 18px; gap:.6rem; }
 .st-key-cuadro_agua { background:#D9EEFA; }
-.st-key-cuadro_cita { background:#FFF0B8; }
+.st-key-cuadro_cita, .st-key-ponte_al_dia { background:#FFF0B8; }
+.st-key-ponte_al_dia { border-radius:26px; padding:16px 18px; gap:.6rem; }
+.st-key-ponte_al_dia [data-testid="stHorizontalBlock"] { flex-wrap:nowrap !important; align-items:center; }
+.st-key-ponte_al_dia [data-testid="stColumn"] { min-width:0 !important; flex:1 1 0 !important; }
 .st-key-cuadro_agua .stButton > button { background:#15628F !important; border-color:#15628F !important; color:#fff !important; padding:.4rem .3rem; }
 .st-key-cuadro_agua .st-key-agua_meta button { background:#FFFFFF !important; border-color:#15628F !important; color:#15506F !important; }
 .st-key-cuadro_agua .st-key-agua_menos button { background:transparent !important; border-color:transparent !important; color:#15506F !important; min-height:0; }
@@ -508,7 +511,8 @@ def metricas_con_datos(med: pd.DataFrame) -> list:
 HOJAS_NUEVAS = {
     "Bloqueos": ["fecha", "hora", "motivo"],
     "NotasPrivadas": ["id_paciente", "fecha", "nota"],
-    "Registro": ["id_paciente", "fecha", "comida", "kcal"],
+    "Registro": ["id_paciente", "fecha", "comida", "kcal", "despues"],  # despues: SI = lo anotó otro día
+    "Respuestas": ["id_paciente", "fecha", "respuesta"],  # días por los que ya contestó "Ponte al día"
     "Agua": ["id_paciente", "fecha", "vasos", "ml"],
     "Pagos": ["id_pago", "id_paciente", "fecha", "monto", "metodo", "concepto", "id_cita"],
 }
@@ -554,7 +558,7 @@ def borrar_donde(nombre: str, espera: bool = True, quien=None, **campos):
 
 
 def eliminar_paciente(pid: str, borrar_pagos: bool) -> dict:
-    hojas_paciente = ["Mediciones", "Menus", "Citas", "Registro", "Agua", "NotasPrivadas"]
+    hojas_paciente = ["Mediciones", "Menus", "Citas", "Registro", "Agua", "Respuestas", "NotasPrivadas"]
     if borrar_pagos:
         hojas_paciente.append("Pagos")
     return bd.borrar_en_varias([*hojas_paciente, "Pacientes"], lambda t: _igual(t["id_paciente"], pid))
@@ -1708,13 +1712,38 @@ def dias_cumplidos(pid: str) -> set:
     return ok
 
 
-@por_version("Registro", "Menus")
+@por_version("Registro", "Menus", "Respuestas", "Pacientes")
+def dias_pendientes(pid: str) -> list:
+    """Días recientes sin completar y sin respuesta: [(fecha, comidas del plan, comidas ya marcadas)], del más nuevo al más viejo."""
+    por_fecha, _ = menus_de(pid)
+    if not por_fecha:
+        return []
+    hoy, listos = ahora_mx().date(), dias_cumplidos(pid)
+    resp = de_paciente("Respuestas", pid)
+    contestados = set(resp["fecha"].apply(fecha_iso)) if not resp.empty else set()
+    ficha = de_paciente("Pacientes", pid)
+    alta = fecha_iso(ficha["fecha_alta"].iloc[0]) if not ficha.empty and "fecha_alta" in ficha else ""
+    salida = []
+    for n in range(1, rec.DIAS_AL_DIA + 1):
+        d = hoy - timedelta(days=n)
+        f = str(d)
+        vigentes = [x for x in por_fecha if x <= pd.Timestamp(d)]
+        if f in listos or f in contestados or not vigentes or (alta and f < alta):
+            continue
+        comidas = comidas_del_dia(menu_limpio(por_fecha[max(vigentes)]), DIAS[d.weekday()])
+        if comidas:
+            salida.append((d, comidas, [c for c in comidas if c in comidas_hechas(pid, f)]))
+    return salida
+
+
+@por_version("Registro", "Menus", "Respuestas", "Pacientes")
 def constancia(pid: str) -> dict:
     """Todo lo que se necesita para la racha, el nivel, el reto y las tarjetas."""
     hoy = ahora_mx().date()
     dias = {pd.Timestamp(f).date() for f in dias_cumplidos(pid) if f}
     dias = {d for d in dias if d <= hoy}
-    sin_menu = set()
+    pendientes = {d for d, _, _ in dias_pendientes(pid)}  # aún puede contestar: no rompen la racha
+    sin_menu = set(pendientes)
     if dias:
         por_fecha, _ = menus_de(pid)
         fechas_menu = sorted(por_fecha)
@@ -1729,7 +1758,7 @@ def constancia(pid: str) -> dict:
             if d.weekday() in libres[mf]:
                 sin_menu.add(d)
             d += timedelta(days=1)
-    return {"dias": sorted(dias), "total": len(dias), "mes": rec.del_mes(dias, hoy),
+    return {"dias": sorted(dias), "libres": sin_menu - pendientes, "total": len(dias), "mes": rec.del_mes(dias, hoy),
             **rec.calcular_racha(dias, sin_menu, hoy)}
 
 
@@ -2447,7 +2476,7 @@ def anotar_intento(cuenta: str, bien: bool):
 def pantalla_login():
     st.html(
         logo_vertical() + f'<div class="frutas">{"".join(fruta(x, 40) for x in FRUTAS)}</div>'
-        '<div class="hero-sub">Tu menú, tu progreso y tus citas en un solo lugar.</div>'
+        '<div class="hero-sub">Tu menú, tu progreso y tus logros en un solo lugar.</div>'
     )
     tab_pac, tab_nut = st.tabs(["🙋‍♀️ Soy paciente", "🩺 Soy la nutrióloga"])
 
@@ -2660,6 +2689,68 @@ def vista_paciente():
     boton_salir("salir_paciente")
 
 
+def anotar_dias(pid: str, dias: list):
+    """dias: [(fecha, comidas que sí hizo)]. Agrega solo las que faltaban y no se vuelve a preguntar por esos días."""
+    filas = [{"id_paciente": pid, "fecha": str(d), "comida": c, "kcal": "", "despues": "SI"}
+             for d, comidas in dias for c in comidas if c not in comidas_hechas(pid, str(d))]
+    if filas:
+        agregar_filas("Registro", filas, espera=False, quien=pid)
+    listos = dias_cumplidos(pid)
+    contestar(pid, [d for d, _ in dias if str(d) not in listos], "parcial")
+    racha = constancia(pid)["racha"]
+    if any(str(d) in listos for d, _ in dias):
+        st.toast(f"¡{'Día sumado' if len(dias) == 1 else 'Días sumados'}! Llevas {plural(racha, 'día seguido', 'días seguidos')}", icon="🎉")
+    else:
+        st.toast("Listo, quedó anotado. Cada comida cuenta.", icon="💚")
+
+
+def contestar(pid: str, dias: list, respuesta: str):
+    if dias:
+        agregar_filas("Respuestas", [{"id_paciente": pid, "fecha": str(d), "respuesta": respuesta} for d in dias],
+                      espera=False, quien=pid)
+
+
+def dia_no_seguido(pid: str, dia):
+    contestar(pid, [dia], "no")
+    st.toast("Gracias por contarlo. Hoy es un buen día para retomarlo.", icon="💚")
+
+
+def guardar_parcial(pid: str, dia, clave: str):
+    anotar_dias(pid, [(dia, st.session_state.get(clave) or [])])
+
+
+def ponte_al_dia(pid: str, ahora: datetime):
+    """Si se le pasó registrar días recientes, le pregunta si siguió su plan. Un día a la vez."""
+    pendientes = dias_pendientes(pid)
+    if not pendientes:
+        return
+    dia, comidas, hechas = pendientes[0]
+    ayer = (ahora.date() - dia).days == 1
+    cual = "ayer" if ayer else f"el {DIAS[dia.weekday()].lower()} {dia.day}"
+    nota = f"Marcaste {len(hechas)} de {len(comidas)} comidas. " if hechas else "Se te pasó registrarlo, y todavía estás a tiempo. "
+    c = constancia(pid)
+    con_todos = rec.calcular_racha(set(c["dias"]) | {d for d, _, _ in pendientes}, c["libres"], ahora.date())["racha"]
+    if c["racha"]:
+        nota += "Tu racha sigue en pie."
+    elif con_todos > 1:
+        nota += f"Puedes llegar a {con_todos} días seguidos."
+    f = str(dia)
+    with st.container(key="ponte_al_dia"):
+        st.html(f'<div class="cuadro-n">¿Seguiste tu plan {cual}?</div><div class="cuadro-t">{nota}</div>')
+        st.button("Sí, lo seguí", key=f"dia_si_{f}", type="primary", width="stretch", on_click=anotar_dias, args=(pid, [(dia, comidas)]))
+        izq, der = st.columns(2)
+        parcial = izq.toggle("Solo una parte", key=f"dia_parte_{f}")
+        der.button("Ese día no", key=f"dia_no_{f}", width="stretch", on_click=dia_no_seguido, args=(pid, dia))
+        if parcial:
+            faltan = [x for x in comidas if x not in hechas]
+            clave = f"dia_comidas_{f}"
+            st.pills("¿Qué otras comidas hiciste?" if hechas else "¿Qué comidas hiciste?", faltan, selection_mode="multi", key=clave)
+            st.button("Guardar esas comidas", key=f"dia_guardar_{f}", width="stretch", on_click=guardar_parcial, args=(pid, dia, clave))
+        elif len(pendientes) > 1:
+            st.button(f"Seguí mi plan los {len(pendientes)} días que faltan", key="dia_todos", width="stretch",
+                      on_click=anotar_dias, args=(pid, [(d, x) for d, x, _ in pendientes]))
+
+
 def pac_inicio(p: dict, pid: str, ahora: datetime):
     hoy_iso = str(ahora.date())
     nombre = html.escape((str(p["nombre"]).split() or [""])[0].title())
@@ -2681,6 +2772,7 @@ def pac_inicio(p: dict, pid: str, ahora: datetime):
     st.html(f'<div class="titular">{titular}</div>'
             + (f'<div class="suave">Tu objetivo: {html.escape(objetivo)}</div>' if objetivo else ""))
     aviso_instalar(p)
+    ponte_al_dia(pid, ahora)
 
     if comidas:
         st.html(plato_html(comidas, hechas, kcal_dia_de(m)))
@@ -3054,6 +3146,7 @@ def pac_logros(p: dict, pid: str, ahora: datetime):
     st.caption(
         "Un día cuenta cuando marcas al menos el 80% de tus comidas. "
         f"Cada {rec.DIAS_POR_DESCANSO} días de racha ganas un descanso: si un día no puedes, tu racha sigue. "
+        f"¿Se te pasó registrar? En Inicio puedes anotar hasta {rec.DIAS_AL_DIA} días atrás. "
         + ("Tienes 1 descanso guardado." if c["descansos"] == 1 else f"Tienes {c['descansos']} descansos guardados.")
     )
 
@@ -4356,6 +4449,12 @@ def panel_nutriologa():
                 c1.metric("Comidas marcadas (7 días)", hechas)
                 c2.metric("Cumplimiento", f"{pct(hechas, plan)}%")
                 c3.metric("Días con registro", con_registro)
+                r = de_paciente("Registro", pid)
+                if "despues" in r:
+                    desde = str(ahora_mx().date() - timedelta(days=6))
+                    tarde = int(((r["despues"].astype(str) == "SI") & (r["fecha"].apply(fecha_iso) >= desde)).sum())
+                    if tarde:
+                        st.caption(f"{tarde} de esas comidas las anotó días después, con «Ponte al día».")
 
             with st.form("medicion", clear_on_submit=True):
                 fecha = st.date_input(
@@ -4474,7 +4573,7 @@ def panel_nutriologa():
 # ================================================================ Arranque
 _info, _libro = _credenciales_info()
 bd.configurar(lambda: Credentials.from_service_account_info(_info, scopes=SCOPES), _libro,
-                 ["Pacientes", "Menus", "Registro", "Agua", "Mediciones", "Citas", "Horarios", "Bloqueos", "Pagos", "NotasPrivadas"],
+                 ["Pacientes", "Menus", "Registro", "Agua", "Mediciones", "Citas", "Horarios", "Bloqueos", "Pagos", "NotasPrivadas", "Respuestas"],
                  HOJAS_NUEVAS)
 if st.session_state.get("admin"):
     panel_nutriologa()
