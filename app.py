@@ -3,6 +3,7 @@ import hashlib
 import hmac
 import html
 import importlib
+import json
 import math
 import os
 import re
@@ -21,7 +22,7 @@ from google.oauth2.service_account import Credentials
 import datos as bd
 import recompensas as rec
 
-if getattr(bd, "VERSION", 0) != 1:  # quedó en memoria una versión vieja: se vuelve a leer el archivo
+if getattr(bd, "VERSION", 0) != 2:  # quedó en memoria una versión vieja: se vuelve a leer el archivo
     bd = importlib.reload(bd)
 if getattr(rec, "VERSION", 0) != 1:  # quedó en memoria una versión vieja: se vuelve a leer el archivo
     rec = importlib.reload(rec)
@@ -556,7 +557,7 @@ def eliminar_paciente(pid: str, borrar_pagos: bool) -> dict:
     hojas_paciente = ["Mediciones", "Menus", "Citas", "Registro", "Agua", "NotasPrivadas"]
     if borrar_pagos:
         hojas_paciente.append("Pagos")
-    return {h: borrar_donde(h, id_paciente=pid) for h in [*hojas_paciente, "Pacientes"]}
+    return bd.borrar_en_varias([*hojas_paciente, "Pacientes"], lambda t: _igual(t["id_paciente"], pid))
 
 
 def borrar_menu(pid: str, fecha: str):
@@ -910,7 +911,8 @@ table.menu td.comida,table.menu th:first-child{position:sticky;left:0;z-index:1}
 
 
 def menu_limpio(df: pd.DataFrame) -> pd.DataFrame:
-    df = df.reindex(columns=COLUMNAS_MENU).fillna("").astype(str)
+    df = df.reindex(columns=COLUMNAS_MENU).astype(object)
+    df = df.where(df.notna(), "").astype(str)
     for c in COLUMNAS_MENU:
         df[c] = df[c].str.strip()
     return df[(df["platillo"] != "") | (df["titulo"] != "")]
@@ -1079,11 +1081,11 @@ def marcar_gusto(fila: int, valor: str):
     bd.actualizar_celdas("Menus", fila, {"gusto": valor}, espera=False, quien="panel")
 
 
-def cuadro_marcable(items: pd.DataFrame, texto: str, clave: str, marcar, css: list) -> str:
+def cuadro_marcable(items: pd.DataFrame, guardado: str, texto: str, clave: str, marcar, css: list) -> str:
     """Pinta el cuadro y, si se están marcando gustos, pone su botón. Regresa la marca que se queda con el platillo."""
     if not texto.strip():
         return ""
-    igual = texto.strip() == texto_de(items).strip()  # si cambió el platillo, la marca ya no le toca
+    igual = texto.strip() == guardado.strip()  # si cambió el platillo, la marca ya no le toca
     gusto = gusto_de(items) if igual else ""
     if gusto:
         fondo, orilla = COLOR_GUSTO[gusto]
@@ -1097,6 +1099,33 @@ def cuadro_marcable(items: pd.DataFrame, texto: str, clave: str, marcar, css: li
                   help=None if igual else "Guarda el menú para poder marcar este platillo",
                   on_click=marcar_gusto, args=(int(items.index[0]) if len(items) else 0, "" if quitar else nuevo))
     return gusto
+
+
+# Pinta el cuadro en el momento del clic, sin esperar al servidor. Cuando éste responde, se queda el color de verdad.
+JS_MARCAR = """<script>
+const P = window.parent, D = P.document, COLOR = %s;
+if (P.__marcar) D.removeEventListener("click", P.__marcar, true);
+P.__marcar = e => {
+  const caja = e.target.closest && e.target.closest('[class*="st-key-g_"]'), boton = caja && caja.querySelector("button");
+  if (!boton || boton.disabled) return;
+  const clase = [...caja.classList].find(c => c.startsWith("st-key-g_"));
+  const cuadro = D.querySelector("." + CSS.escape(clase.replace("st-key-g_", "st-key-")) + " textarea");
+  if (!cuadro) return;
+  const antes = boton.innerText, [fondo, orilla] = antes.includes("🟢") ? COLOR.SI : antes.includes("🔴") ? COLOR.NO : ["#FFFFFF", "transparent"];
+  const partes = [cuadro, cuadro.parentElement];
+  partes.forEach(x => x.style.setProperty("background-color", fondo, "important"));
+  cuadro.style.setProperty("box-shadow", "inset 0 0 0 2px " + orilla, "important");
+  const soltar = () => {
+    ojo.disconnect(); clearTimeout(reloj);
+    partes.forEach(x => x.style.removeProperty("background-color")); cuadro.style.removeProperty("box-shadow");
+  };
+  const ojo = new P.MutationObserver(() => { if (!boton.isConnected || boton.innerText !== antes) P.setTimeout(soltar, 150); });
+  ojo.observe(caja, {subtree: true, childList: true, characterData: true});
+  const reloj = P.setTimeout(soltar, 8000);
+};
+D.addEventListener("click", P.__marcar, true);
+window.addEventListener("pagehide", () => D.removeEventListener("click", P.__marcar, true));
+</script>""" % json.dumps(COLOR_GUSTO)
 
 
 def capturar_semana(actual: pd.DataFrame, tiempos: list[str], k: str, marcar=None) -> list[dict]:
@@ -1113,7 +1142,8 @@ def capturar_semana(actual: pd.DataFrame, tiempos: list[str], k: str, marcar=Non
 
     for comida in tiempos:
         de_c = actual[actual["comida"] == comida]
-        solo_todos = not de_c.empty and set(de_c["dia"]) == {"Todos"}
+        por_dia = dict(tuple(de_c.groupby("dia")))
+        solo_todos = set(por_dia) == {"Todos"}
         clave_igual = f"igual_{k}_{comida}"
         igual = st.session_state.get(clave_igual, solo_todos)
 
@@ -1130,30 +1160,31 @@ def capturar_semana(actual: pd.DataFrame, tiempos: list[str], k: str, marcar=Non
                 comida, label_visibility="collapsed", height=110, key=f"todos_{k}_{comida}",
             )
             with cols[1]:
-                gusto = cuadro_marcable(de_c[de_c["dia"] == "Todos"], t, f"todos_{k}_{comida}", marcar, css)
+                de_todos = de_c[de_c["dia"] == "Todos"]
+                gusto = cuadro_marcable(de_todos, texto_de(de_todos), t, f"todos_{k}_{comida}", marcar, css)
             if t.strip():
                 filas.append({"dia": "Todos", "comida": comida, "titulo": "", "platillo": t.strip(),
                               "notas": "", "gusto": gusto})
         else:
             for col, d in zip(cols[1:], DIAS):
-                _inicial(f"c_{k}_{comida}_{d}", texto_de(items_de(de_c, d, comida)))
+                guardados = por_dia.get(d, por_dia.get("Todos", de_c.iloc[0:0]))
+                guardado = texto_de(guardados)
+                _inicial(f"c_{k}_{comida}_{d}", guardado)
                 t = col.text_area(
                     f"{comida} {d}", label_visibility="collapsed", height=170,
                     key=f"c_{k}_{comida}_{d}",
                 )
                 with col:
-                    gusto = cuadro_marcable(items_de(de_c, d, comida), t, f"c_{k}_{comida}_{d}", marcar, css)
+                    gusto = cuadro_marcable(guardados, guardado, t, f"c_{k}_{comida}_{d}", marcar, css)
                 if t.strip():
                     filas.append({"dia": d, "comida": comida, "titulo": "", "platillo": t.strip(),
                                   "notas": "", "gusto": gusto})
         st.write("")
 
-    if css:
-        st.html(f"<style>{''.join(css)}</style>")
-
     # Indicaciones (agua, etc.)
     cols = st.columns([1.1, 7], gap="small")
-    cols[0].html('<div class="g-comida">INDICACIONES</div>')
+    # Los colores van junto con un texto que siempre está: un st.html con puro <style> se queda pegado al quitar la marca
+    cols[0].html(f"<style>{''.join(css)}</style>" + '<div class="g-comida">INDICACIONES</div>')
     _inicial(f"indic_{k}", texto_de(actual[actual["comida"] == "Indicaciones"]))
     t = cols[1].text_area(
         "Indicaciones", label_visibility="collapsed", height=80,
@@ -3865,6 +3896,10 @@ def captura_menu(pid: str, nombre_pac: str, pacientes: pd.DataFrame):
             st.caption(f"Toca {marcar.split()[0]} debajo de cada platillo. Para terminar, vuelve a tocar "
                        f"**{marcar[2:]}** aquí arriba.")
     filas = capturar_semana(actual, tiempos, k_menu, marcar)
+    if marcar:
+        import streamlit.components.v1 as components
+
+        components.html(JS_MARCAR, height=0)
     for f in filas:
         f["kcal_dia"] = int(kcal_dia) if kcal_dia else ""
     st.button(
@@ -3879,7 +3914,8 @@ def captura_menu(pid: str, nombre_pac: str, pacientes: pd.DataFrame):
 
     with st.expander("👀 Vista previa (como lo verá el paciente)"):
         if filas:
-            st.html(menu_semana_html(pd.DataFrame(filas)))
+            contenido = tuple((f["dia"], f["comida"], f["platillo"], f["kcal_dia"]) for f in filas)
+            st.html(bd.recordar(("previa", contenido), lambda: menu_semana_html(pd.DataFrame(filas))))
         else:
             st.caption("Aún no hay nada escrito.")
 
@@ -3923,7 +3959,9 @@ def captura_menu(pid: str, nombre_pac: str, pacientes: pd.DataFrame):
             "Poner los colores en el PDF", key=f"color_pdf_{pid}", help="Si lo vas a enviar al paciente, déjalo sin marcar")
         try:
             pdf = bd.recordar(
-                ("pdf_panel", pid, version, con_color, *(bd.version(h) for h in ("Menus", "Mediciones", "Pacientes"))),
+                # Sin colores, marcar un platillo no cambia el PDF: no hay que volver a armarlo
+                ("pdf_panel", pid, version, con_color, bd.version("Mediciones"), bd.version("Pacientes"),
+                 tuple(map(tuple, (actual if con_color else actual.drop(columns="gusto")).to_numpy()))),
                 lambda: menu_pdf(actual, fila_p, fecha_v, ultimo_peso(pid), con_color))
             st.download_button(
                 f"📄 Descargar PDF del menú guardado ({fecha_v:%d/%m/%Y})", pdf,
@@ -4205,23 +4243,32 @@ def panel_nutriologa():
                         "Si solo quieres que ya no entre a la app, mejor usa **Desactivar acceso**: "
                         "así conservas su historial."
                     )
-                    borrar_pagos = st.checkbox(
-                        "También borrar sus pagos (si no, se conservan para tus cuentas)",
-                        value=False, key=f"borrar_pagos_{pid}",
-                    )
-                    confirmacion = st.text_input(
-                        f"Para confirmar, escribe su código: {pid}", key=f"confirmar_borrar_{pid}"
-                    )
-                    if st.button(
-                        "Eliminar definitivamente", type="primary", key=f"borrar_{pid}",
-                        disabled=confirmacion.strip().upper() != pid,
-                    ):
-                        with st.spinner("Eliminando…"):
-                            eliminar_paciente(pid, borrar_pagos)
-                        for clave in ("pac_med", "pac_menu", "pac_editar", "pac_notas"):
-                            st.session_state.pop(clave, None)
-                        st.session_state.aviso_panel = f"Se eliminó a **{nombre_p}** ({pid}) y sus datos."
-                        st.rerun()
+                    # En un formulario, el código y el botón llegan juntos: basta un solo clic
+                    with st.form(f"form_borrar_{pid}", border=False):
+                        borrar_pagos = st.checkbox(
+                            "También borrar sus pagos (si no, se conservan para tus cuentas)",
+                            value=False, key=f"borrar_pagos_{pid}",
+                        )
+                        confirmacion = st.text_input(
+                            f"Para confirmar, escribe su código: {pid}", key=f"confirmar_borrar_{pid}"
+                        )
+                        eliminar = st.form_submit_button("Eliminar definitivamente", type="primary")
+                    if eliminar and confirmacion.strip().upper() != pid:
+                        st.warning(f"No se borró nada. El código no coincide: escribe **{pid}** y vuelve a tocar el botón.")
+                    elif eliminar:
+                        borradas = None
+                        try:
+                            with st.spinner("Eliminando…"):
+                                borradas = eliminar_paciente(pid, borrar_pagos)
+                        except Exception as e:
+                            print("No se pudo eliminar", pid, repr(e))
+                            invalidar("Pacientes")  # por si Google sí alcanzó a borrar
+                            st.error("No se pudo eliminar: Google no respondió bien. Espera un minuto e intenta otra vez.")
+                        if borradas is not None:
+                            for clave in ("pac_med", "pac_menu", "pac_editar", "pac_notas"):
+                                st.session_state.pop(clave, None)
+                            st.session_state.aviso_panel = f"Se eliminó a **{nombre_p}** ({pid}) y sus datos."
+                            st.rerun()
 
         with st.expander("📝 Notas privadas"):
             st.caption("Solo tú las ves.")

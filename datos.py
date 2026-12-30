@@ -17,7 +17,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import pandas as pd
 
-VERSION = 1  # app.py revisa este número para no quedarse con una versión vieja en memoria
+VERSION = 2  # app.py revisa este número para no quedarse con una versión vieja en memoria
 FRESCO = 120   # segundos: después de esto se actualiza por detrás
 MAXIMO = 900   # segundos: más viejo que esto, sí se espera a leerlo de nuevo
 
@@ -382,17 +382,40 @@ def actualizar_celdas(nombre: str, fila_df: int, cambios: dict, espera: bool = T
         ], value_input_option="RAW")
 
     def en_memoria():
-        valores = [list(f) for f in _tablas[nombre]["valores"]]
+        t = _tablas[nombre]
+        valores = list(t["valores"])  # solo se copia el renglón que cambia
         enc = valores[0]
         while len(valores) < fila + 2:
             valores.append([])
-        r = valores[fila + 1]
-        r += [""] * (len(enc) - len(r))
+        r = valores[fila + 1] + [""] * (len(enc) - len(valores[fila + 1]))
         for c, v in cambios.items():
             r[enc.index(c)] = _celda(v)
-        _poner(nombre, valores, leida=False)
+        while r and r[-1] == "":
+            r.pop()
+        valores[fila + 1] = r
+        if len(t["df"]) != len(valores) - 1 or "id_paciente" in cambios:
+            _poner(nombre, valores, leida=False)
+            return
+        # Se rehacen solo las columnas que cambiaron, no la hoja completa
+        df = t["df"].copy(deep=False)
+        for c in cambios:
+            k = enc.index(c)
+            df[c] = _a_tabla(nombre, [[c]] + [[f[k] if k < len(f) else ""] for f in valores[1:]])[c].values
+        _estado["contador"] += 1
+        _tablas[nombre] = {**t, "valores": valores, "df": df, "version": _estado["contador"]}
 
     _despachar(nombre, en_google, en_memoria, espera, quien)
+
+
+def _pedidos_borrar(id_hoja, indices: list) -> list:
+    grupos = []  # las filas seguidas se borran juntas
+    for i in indices:
+        if grupos and i == grupos[-1][1]:
+            grupos[-1][1] = i + 1
+        else:
+            grupos.append([i, i + 1])
+    return [{"deleteDimension": {"range": {"sheetId": id_hoja, "dimension": "ROWS", "startIndex": a + 1, "endIndex": b + 1}}}
+            for a, b in reversed(grupos)]
 
 
 def borrar_si(nombre: str, criterio, espera: bool = True, quien=None) -> int:
@@ -410,17 +433,11 @@ def borrar_si(nombre: str, criterio, espera: bool = True, quien=None) -> int:
         ws = _pestanas[nombre]
         valores = _reintentar(ws.get_all_values)
         indices = cuales(valores)
-        borradas["n"], borradas["valores"] = len(indices), [f for i, f in enumerate(valores) if i - 1 not in set(indices)]
-        grupos = []  # las filas seguidas se borran juntas
-        for i in indices:
-            if grupos and i == grupos[-1][1]:
-                grupos[-1][1] = i + 1
-            else:
-                grupos.append([i, i + 1])
-        if grupos:
-            _reintentar(libro.batch_update, {"requests": [
-                {"deleteDimension": {"range": {"sheetId": ws.id, "dimension": "ROWS", "startIndex": a + 1, "endIndex": b + 1}}}
-                for a, b in reversed(grupos)]})
+        quitar = set(indices)
+        borradas["n"], borradas["valores"] = len(indices), [f for i, f in enumerate(valores) if i - 1 not in quitar]
+        pedidos = _pedidos_borrar(ws.id, indices)
+        if pedidos:
+            _reintentar(libro.batch_update, {"requests": pedidos})
 
     def en_memoria():
         if "valores" in borradas:
@@ -431,6 +448,32 @@ def borrar_si(nombre: str, criterio, espera: bool = True, quien=None) -> int:
 
     _despachar(nombre, en_google, en_memoria, espera, quien)
     return borradas["n"]
+
+
+def borrar_en_varias(nombres: list, criterio) -> dict:
+    """
+    Borra en varias hojas a la vez, con una lectura y una escritura. O se borra todo o no se borra nada.
+    Regresa {hoja: cuántas filas}.
+    """
+    def todo():
+        libro = _libro()
+        _ver_pestanas()
+        existen = [n for n in nombres if n in _pestanas]
+        rangos = _reintentar(libro.values_batch_get, ["'" + n + "'" for n in existen])["valueRanges"]
+        pedidos, cuantas, quedan = [], {}, {}
+        for n, r in zip(existen, rangos):
+            valores = r.get("values", [])
+            tabla = _cruda(valores)
+            quitar = {i for i, si in enumerate(criterio(tabla)) if bool(si)} if "id_paciente" in tabla.columns else set()
+            cuantas[n], quedan[n] = len(quitar), [f for i, f in enumerate(valores) if i - 1 not in quitar]
+            pedidos += _pedidos_borrar(_pestanas[n].id, sorted(quitar))
+        if pedidos:
+            _reintentar(libro.batch_update, {"requests": pedidos})
+        with _candado:
+            for n, valores in quedan.items():
+                _poner(n, valores)
+        return cuantas
+    return _en_fila(todo)
 
 
 def con_hoja(nombre: str, funcion):
