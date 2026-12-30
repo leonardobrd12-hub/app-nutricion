@@ -16,7 +16,7 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont, ImageOps
 
-VERSION = 8  # app.py revisa este número para no quedarse con una versión vieja en memoria
+VERSION = 9  # app.py revisa este número para no quedarse con una versión vieja en memoria
 ANCHO, ALTO = 1080, 1920
 VERDE, CREMA, MENTA = "#2F4A34", "#F7F5EF", "#CFE6D5"
 SUAVE, GRIS, LINEA = "#4F6B57", "#6B7A70", "#5E8B6C"
@@ -35,12 +35,13 @@ ALTO_COMPARTIR = 215  # px que ocupa boton_compartir_html en la página
 # Una página web no puede entregarle la imagen a Instagram (eso solo lo hacen las apps instaladas): el botón abre la cámara
 # de historias y la paciente elige la tarjeta de su galería. Solo sale en celulares.
 AYUDA_INSTAGRAM = """
-<div id="ig" hidden style="border-top:1px solid #C9D8C9;margin-top:6px;padding-top:10px;text-align:center">
-<p style="font:13px -apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;color:#4F6B57;margin:0 0 8px" class="s">¿No ves Instagram? En Compartir
+<details id="ig" hidden style="margin-top:4px;text-align:center"><summary style="font:500 14px Fredoka,-apple-system,BlinkMacSystemFont,sans-serif;
+color:#1F5B3A;padding:10px;cursor:pointer">¿No ves Instagram al compartir?</summary>
+<p style="font:13px -apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;color:#4F6B57;margin:0 0 8px" class="s">En Compartir
 elige <b>Guardar imagen</b> y luego toca aquí. Tu tarjeta será la más reciente de tu galería.</p>
 <a href="instagram://story-camera" target="_blank" rel="noopener" style="display:block;box-sizing:border-box;width:100%;padding:12px 16px;
 border-radius:999px;border:1px solid #2F4A34;background:#fff;color:#2F4A34;text-decoration:none;
-font:700 16px -apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif">Abrir Instagram</a></div>
+font:700 16px -apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif">Abrir Instagram</a></details>
 <script>if (/iPhone|iPad|Android/i.test(navigator.userAgent)) document.getElementById("ig").hidden = false;</script>"""
 
 # Colores para cuando la app está en modo oscuro
@@ -478,7 +479,7 @@ def datos_cambio(total, resultados) -> dict:
         for i, (n, _, lugar, tono) in enumerate(lista)]}
 
 
-ALTO_EDITOR = 995  # px que ocupa editor_html con foto, sin contar los botones de resultados
+ALTO_EDITOR = 900  # px que ocupa editor_html con foto, sin contar los botones de resultados
 ALTO_RESULTADOS = 235  # lo que ocupan esos botones en un celular
 
 
@@ -632,22 +633,25 @@ EDITOR = """
 *{box-sizing:border-box}
 [hidden]{display:none!important}
 body{margin:0;font:16px Fredoka,-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;color:#33433A;text-align:center}
-.b{display:block;width:100%;padding:13px 16px;border-radius:999px;border:1px solid #2F4A34;font:inherit;font-weight:700;
-background:#2F4A34;color:#fff;cursor:pointer;margin:0 0 10px;-webkit-appearance:none}
+.b{display:block;width:100%;padding:13px 16px;border-radius:999px;border:1px solid #1F6B3E;font:inherit;font-weight:700;
+background:#1F6B3E;color:#fff;cursor:pointer;margin:0 0 10px;-webkit-appearance:none}
 .c{background:#fff;color:#2F4A34;border-color:#C9D8C9}
 .b:disabled{opacity:.45;cursor:default}
 input[type=file]{position:absolute;width:1px;height:1px;opacity:0}
-input[type=file]:focus-visible+label,.b:focus-visible,canvas:focus-visible{outline:3px solid #7FA88A;outline-offset:2px}
-canvas{display:block;width:236px;height:420px;margin:4px auto 10px;border-radius:14px;box-shadow:0 3px 14px rgba(0,0,0,.18);background:#C3D8C7}
-canvas.lista{touch-action:none;cursor:grab}
-.e{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 10px}
-.e button{flex:1 0 auto;min-width:22%;height:44px;padding:0 5px;border-radius:999px;border:1px solid #C9D8C9;background:#fff;color:#2F4A34;
-font:inherit;font-size:13px;font-weight:700;cursor:pointer;-webkit-appearance:none}
-.e button[aria-pressed=true]{background:#2F4A34;color:#fff;border-color:#2F4A34}
-.e button:focus-visible{outline:3px solid #7FA88A;outline-offset:2px}
+input[type=file]:focus-visible+label,.b:focus-visible,#v:focus-visible{outline:3px solid #7FA88A;outline-offset:2px}
+#v{display:block;width:214px;height:380px;margin:4px auto 14px;border-radius:14px;box-shadow:0 3px 14px rgba(0,0,0,.18);background:#C3D8C7}
+#v.lista{touch-action:none;cursor:grab}
+.e{display:flex;gap:10px;margin:0 0 12px;padding:4px 3px;overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+.e::-webkit-scrollbar{display:none}
+.e button{flex:none;width:72px;padding:0;border:0;background:none;color:#55695D;font:inherit;font-size:12.5px;cursor:pointer;-webkit-appearance:none;touch-action:manipulation}
+.e button:first-child{margin-left:auto}.e button:last-child{margin-right:auto}
+.e canvas{display:block;width:64px;height:114px;margin:2px auto 7px;border-radius:11px;background:#C3D8C7;box-shadow:0 0 0 1px #C9D8C9}
+.e button[aria-pressed=true]{color:#1F5B3A;font-weight:600}
+.e button[aria-pressed=true] canvas{box-shadow:0 0 0 2px #fff,0 0 0 5px #1F6B3E}
+.e button:focus-visible{outline:3px solid #7FA88A;outline-offset:2px;border-radius:12px}
 .z{display:flex;align-items:center;gap:12px;font-size:14px;height:44px;margin-bottom:4px}
-.z input{flex:1;accent-color:#2F4A34;height:44px}
-.r{text-align:left;margin:0 0 12px}
+.z input{flex:1;accent-color:#1F6B3E;height:44px}
+.r{text-align:left;margin:0 0 12px;background:#EFF6EC;border-radius:18px;padding:13px 14px}
 .r p{margin:0 0 8px;font-size:15px}
 .r .n{font-size:13px;color:#55695D;margin:8px 0 0}
 .r div{display:flex;flex-wrap:wrap;gap:6px}
@@ -656,38 +660,40 @@ font-size:14.5px;cursor:pointer;-webkit-appearance:none;touch-action:manipulatio
 .r button[aria-pressed=true]{background:#DDEFD8;border-color:#1F6B3E;font-weight:600}
 .r button:focus-visible{outline:3px solid #7FA88A;outline-offset:2px}
 .t{display:flex;gap:8px;position:relative}
-.t #l{flex:1}
 .t.dos .b{padding:13px 4px;font-size:15px}
-.t #l2{flex:1}
-.t #q{flex:none;width:48px;padding:0;font-size:19px}
 #h,#h2{text-align:left;background:#EFF6EC;border-radius:18px;padding:12px 16px;margin:0 0 10px;font-size:14.5px;line-height:1.4;color:#1D3327}
 #h ol,#h2 ol{margin:0;padding-left:20px}
 #h li+li,#h2 li+li{margin-top:5px}
-#pv,#pv2{text-align:left;font-size:14px;line-height:1.4;color:#1D3327;margin:0 2px 12px}
-#pv b,#pv2 b{font-weight:600}
-#a{font-size:13px;color:#4F6B57;min-height:36px;margin:0}
+.p{font-size:13.5px;color:#55695D;margin:0 0 4px}
+.p button{border:0;background:none;font:inherit;font-weight:600;color:#1F5B3A;padding:12px 6px;cursor:pointer;text-decoration:underline;text-underline-offset:3px}
+.t{flex-wrap:wrap;gap:0 8px}.t .b{flex:1 1 40%;width:auto;padding:13px 6px}
+.falta .t:not(.dos) #l,.t.dos #m{flex-basis:100%}
+@media (pointer:coarse){#zl{display:none!important}}
+.falta #c,.falta #d,.falta #zl,.falta #ig{display:none!important}
+#d{border-color:transparent;margin-bottom:0}
+#a{font-size:13px;color:#4F6B57;margin:0 0 8px}
+#a:empty{display:none}
 </style>
-<div class="r" id="r" hidden><p id="rt">¿Quieres agregar tus resultados?</p><div id="rb" role="group" aria-labelledby="rt"></div>
-<p class="n" id="rn" role="status"></p></div>
-<div class="t" id="t"><input type="file" id="f" accept="image/*"><label class="b" for="f" id="l">Tomar o elegir foto</label>
+<canvas id="v" width="1080" height="1920" tabindex="0" aria-label="Vista previa de tu tarjeta. Con foto, muévela con el dedo o las flechas."></canvas>
+<p id="a" role="status"></p>
+<div class="e" id="e" role="group" aria-label="Diseño de la tarjeta"></div>
+<label class="z" id="zl"><span id="zt">Acercar</span> <input type="range" id="z" min="1" max="3" step="any" value="1" disabled></label>
+<div class="t" id="t"><input type="file" id="f" accept="image/*"><label class="b" for="f" id="l">Poner mi foto</label>
 <input type="file" id="f2" accept="image/*" hidden><label class="b" for="f2" id="l2" hidden>Foto de ahora</label>
-<button type="button" class="b c" id="q" aria-expanded="false" aria-controls="h" aria-label="Ayuda para poner tu foto">?</button></div>
-<p id="pv" class="una"><b>🔒 Tu foto es privada.</b> Nadie la verá ni se guardará: la tarjeta se arma en tu celular y tú decides si la compartes.</p>
-<p id="pv2" hidden><b>🔒 Tus fotos son privadas.</b> Nadie las verá ni se guardarán: la tarjeta se arma en tu celular y tú decides si la compartes.</p>
+<button type="button" class="b c" id="m" aria-expanded="false" aria-controls="r" hidden>+ Mis resultados</button></div>
+<div class="r" id="r" hidden><p id="rt">Elige cuáles quieres mostrar</p><div id="rb" role="group" aria-labelledby="rt"></div>
+<p class="n" id="rn" role="status"></p></div>
+<button class="b" id="c" disabled>Compartir</button>
+<button class="b c" id="d" disabled>Descargar imagen</button>
+<p class="p" id="pv">🔒 <span id="pt">Tu foto es privada: no sale de tu celular ni se guarda.</span><br><button type="button" id="q" aria-expanded="false" aria-controls="h">¿Cómo se usa?</button></p>
 <div id="h2" hidden><ol><li>Toca <b>Foto de antes</b> y <b>Foto de ahora</b> para elegirlas.</li>
 <li>Mueve cada una con un dedo. Con dos dedos la acercas o alejas.</li>
 <li>Se ven mejor con la misma pose y buena luz.</li>
 <li>Toca <b>Compartir</b> y elige Instagram.</li></ol></div>
-<div id="h" hidden><ol><li>Toca <b>Tomar o elegir foto</b> y usa la cámara o tu galería.</li>
+<div id="h" hidden><ol><li>Toca <b>Poner mi foto</b> y usa la cámara o tu galería.</li>
 <li>Muévela con un dedo. Con dos dedos la acercas o alejas.</li>
-<li>Elige el diseño y, si quieres, tus resultados.</li>
+<li>Desliza los diseños y toca el que más te guste.</li>
 <li>Toca <b>Compartir</b> y elige Instagram.</li></ol></div>
-<div class="e" id="e" role="group" aria-label="Diseño de la tarjeta"></div>
-<canvas id="v" width="1080" height="1920" tabindex="0" aria-label="Vista previa de tu tarjeta. Con foto, muévela con el dedo o las flechas."></canvas>
-<label class="z" id="zl"><span id="zt">Acercar</span> <input type="range" id="z" min="1" max="3" step="any" value="1" disabled></label>
-<button class="b" id="c" disabled>Compartir</button>
-<button class="b c" id="d" disabled>Descargar imagen</button>
-<p id="a" role="status"></p>
 <script>
 const $ = i => document.getElementById(i), v = $("v"), g = v.getContext("2d"), W = 1080, H = 1920;
 const datos = __DATOS__, estilos = datos.estilos, conFoto = __CON_FOTO__, MAX = __MAXIMO__, clave = __CLAVE__;
@@ -696,7 +702,6 @@ let memoria = {};
 try { const p = window.parent; if (!p.__tarjeta || p.__tarjeta.clave !== clave) p.__tarjeta = {clave}; memoria = p.__tarjeta; } catch (_) {}
 let elegidos = (memoria.elegidos || []).filter(t => datos.resultados.some(r => r.texto === t));
 const imagen = src => { const i = new Image(); i.onload = () => cambia(); i.src = src; return i; };
-const dibuja = (i, x, y) => { if (i && i.complete && i.naturalWidth) g.drawImage(i, x, y); };
 const quien = t => datos.resultados.find(r => r.texto === t);
 const dos = !!estilos[0].huecos;  // antes y después
 const claves = dos ? ["antes", "ahora"] : ["foto"];
@@ -705,16 +710,30 @@ const fotos = {};
 claves.forEach(k => { fotos[k] = {foto: null, x: 0.5, y: 0.5, z: 1}; });
 let activa = claves[0];
 // Los lugares de la tarjeta donde va una foto, de atrás hacia adelante: [cuál, zona, contorno]
-const huecos = () => dos ? (elegidos.length && estilo.huecos2) || estilo.huecos
-  : [["foto", (elegidos.length && estilo.zona2) || estilo.zona || [0, 0, W, H], null]];
+const huecos = (s = estilo) => dos ? (elegidos.length && s.huecos2) || s.huecos
+  : [["foto", (elegidos.length && s.zona2) || s.zona || [0, 0, W, H], null]];
 const faltan = () => claves.filter(k => !fotos[k].foto);
 let estilo = estilos[0];
 let listo = null, espera = 0, turno = 0, pedido = false;
 const di = t => { $("a").textContent = t; };
-function pinta() {
-  pedido = false;
+// Silueta de una persona, para que se entienda que ahí va una foto
+function silueta(g, zx, zy, zw, zh) {
+  const u = Math.min(zw, zh * 0.8), cx = zx + zw / 2, cy = zy + zh * 0.4;
+  g.fillStyle = "rgba(47,74,52,.22)";
+  g.beginPath(); g.arc(cx, cy, u * 0.13, 0, 7); g.fill();
+  g.beginPath(); g.ellipse(cx, cy + u * 0.42, u * 0.27, u * 0.24, 0, Math.PI, 0); g.fill();
+}
+function pinta() { pedido = false; pintaEn(g, estilo); }
+function minis() {
+  if (estilos.length > 1) estilos.forEach((s, i) => {
+    const c = $("e").children[i].firstChild.getContext("2d");
+    c.setTransform(c.canvas.width / W, 0, 0, c.canvas.height / H, 0, 0); c.imageSmoothingQuality = "high"; pintaEn(c, s);
+  });
+}
+function pintaEn(g, estilo) {
+  const dibuja = (i, x, y) => { if (i && i.complete && i.naturalWidth) g.drawImage(i, x, y); };
   g.fillStyle = "#C3D8C7"; g.fillRect(0, 0, W, H);
-  if (conFoto) huecos().forEach(([k, [zx, zy, zw, zh], contorno]) => {
+  if (conFoto) huecos(estilo).forEach(([k, [zx, zy, zw, zh], contorno]) => {
     const {foto, x, y, z} = fotos[k];
     g.save(); g.beginPath();
     if (contorno) contorno.forEach(q => g.lineTo(...q)); else g.rect(zx, zy, zw, zh);
@@ -722,9 +741,9 @@ function pinta() {
     if (foto) {
       const e = Math.max(zw / foto.width, zh / foto.height) * z, w = zw / e, h = zh / e;
       g.drawImage(foto, (foto.width - w) * x, (foto.height - h) * y, w, h, zx, zy, zw, zh);
-    } else if (dos) {  // se ve cuál falta
+    } else {  // todavía no hay foto
       g.fillStyle = k === "antes" ? "#A9C2AE" : "#C3D8C7"; g.fillRect(zx, zy, zw, zh);
-      g.fillStyle = "#2F4A34"; g.font = "600 130px sans-serif"; g.textAlign = "center"; g.fillText("+", zx + zw / 2, zy + zh / 2);
+      silueta(g, zx, zy, zw, zh);
     }
     if (foto && estilo.gris) {  // foto en blanco y negro
       g.globalCompositeOperation = "saturation"; g.fillStyle = "#808080"; g.fillRect(zx, zy, zw, zh);
@@ -754,10 +773,12 @@ function pinta() {
 function cambia() {
   if (!pedido) { pedido = true; requestAnimationFrame(pinta); }
   listo = null; $("c").disabled = $("d").disabled = true;
-  if (conFoto && faltan().length) return;
-  const mio = ++turno;
+  const falta = conFoto && faltan().length > 0;
+  document.body.classList.toggle("falta", falta);
   clearTimeout(espera);
-  espera = setTimeout(() => { pinta(); v.toBlob(b => {
+  if (falta) { espera = setTimeout(minis, 120); return; }
+  const mio = ++turno;
+  espera = setTimeout(() => { pinta(); minis(); v.toBlob(b => {
     if (mio !== turno || !b) return;
     listo = new File([b], __NOMBRE__, {type: b.type});
     $("c").disabled = $("d").disabled = false;
@@ -771,25 +792,26 @@ estilos.forEach(s => {
     r.iGrande = imagen(r.grande); r.iFijas = r.fijas.map(imagen); r.iFijas2 = r.fijas2.map(imagen); r.iNumeros = r.numeros.map(imagen);
   }
   const b = document.createElement("button");
-  b.type = "button"; b.textContent = s.nombre; b.setAttribute("aria-pressed", s === estilo);
+  const mini = document.createElement("canvas"); mini.width = 192; mini.height = 342;
+  b.type = "button"; b.append(mini, s.nombre); b.setAttribute("aria-pressed", s === estilo);
   b.addEventListener("click", () => {
     estilo = s; memoria.estilo = s.nombre;
     [...$("e").children].forEach(o => o.setAttribute("aria-pressed", o === b));
+    $("e").scrollTo({left: b.offsetLeft - $("e").clientWidth / 2 + 34, behavior: "smooth"});
     cambia();
   });
   $("e").appendChild(b);
 });
 if (memoria.estilo) { const i = estilos.findIndex(s => s.nombre === memoria.estilo); if (i > 0) $("e").children[i].click(); }
 if (dos) {
-  $("t").classList.add("dos"); $("f2").hidden = $("l2").hidden = $("pv2").hidden = false; $("pv").hidden = true;
+  $("t").classList.add("dos"); $("f2").hidden = $("l2").hidden = false; $("pt").textContent = "Tus fotos son privadas: no salen de tu celular ni se guardan.";
   $("l").textContent = "Foto de antes"; $("q").setAttribute("aria-controls", "h2");
 }
-if (!conFoto) { $("t").hidden = $("pv").hidden = $("zl").hidden = true; v.setAttribute("aria-label", "Vista previa de tu tarjeta"); di(""); }
+if (!conFoto) { $("f").hidden = $("l").hidden = $("pv").hidden = $("zl").hidden = true; v.setAttribute("aria-label", "Vista previa de tu tarjeta"); di(""); }
 $("e").hidden = estilos.length < 2;
 $("q").addEventListener("click", () => {
   const ayuda = $(dos ? "h2" : "h"), abrir = ayuda.hidden;
-  ayuda.hidden = !abrir; $("q").setAttribute("aria-expanded", abrir); $("q").textContent = abrir ? "×" : "?";
-  $("q").setAttribute("aria-label", abrir ? "Cerrar ayuda" : "Ayuda para poner tu foto");
+  ayuda.hidden = !abrir; $("q").setAttribute("aria-expanded", abrir); $("q").textContent = abrir ? "Cerrar ayuda" : "¿Cómo se usa?";
 });
 datos.resultados.forEach(r => {
   if (r.claro) r.tonos = {claro: imagen(r.claro), oscuro: imagen(r.oscuro), grafito: imagen(r.grafito)};
@@ -804,11 +826,15 @@ datos.resultados.forEach(r => {
   });
   $("rb").appendChild(b);
 });
+$("m").addEventListener("click", () => {
+  $("r").hidden = !$("r").hidden; $("m").setAttribute("aria-expanded", !$("r").hidden); marca();
+});
 function marca() {
+  $("m").textContent = $("r").hidden ? (elegidos.length ? `Mis resultados (${elegidos.length})` : "+ Mis resultados") : "Listo";
   [...$("rb").children].forEach(b => b.setAttribute("aria-pressed", elegidos.includes(b.textContent)));
   $("rn").textContent = elegidos.length ? `${elegidos.length} de ${MAX} elegidos.` : `Elige hasta ${MAX}. Si no eliges ninguno, tu tarjeta no muestra peso ni medidas.`;
 }
-if (datos.resultados.length) { $("r").hidden = false; marca(); }
+if (datos.resultados.length) { $("m").hidden = false; marca(); }
 cambia();
 function activar(k) {
   activa = k; $("z").value = fotos[k].z; $("z").disabled = !fotos[k].foto;
@@ -816,6 +842,7 @@ function activar(k) {
 }
 function conLaFoto(k) {
   activar(k); v.className = "lista";
+  $(k === "ahora" ? "l2" : "l").classList.add("c");
   $(k === "ahora" ? "l2" : "l").textContent = dos ? `Cambiar ${k}` : "Cambiar foto";
   const f = faltan();
   di(f.length ? `Falta tu foto de ${f[0]}.` : dos ? "Mueve cada foto con un dedo; con dos la acercas." : "Muévela con un dedo; con dos la acercas.");
@@ -880,7 +907,7 @@ function tocada(e) {
   });
   return h && h[0];
 }
-if (dos) v.addEventListener("click", e => { const k = tocada(e); if (k && !fotos[k].foto) $(k === "ahora" ? "f2" : "f").click(); });
+if (conFoto) v.addEventListener("click", e => { const k = dos ? tocada(e) : "foto"; if (k && !fotos[k].foto) $(k === "ahora" ? "f2" : "f").click(); });
 // Un dedo mueve la foto; dos dedos la acercan, la alejan y también la mueven
 const dedos = new Map();
 const medio = () => { const p = [...dedos.values()]; return [p.reduce((t, q) => t + q[0], 0) / p.length, p.reduce((t, q) => t + q[1], 0) / p.length]; };

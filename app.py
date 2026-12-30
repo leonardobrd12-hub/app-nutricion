@@ -28,7 +28,7 @@ if getattr(rec, "VERSION", 0) != 2:  # quedó en memoria una versión vieja: se 
     rec = importlib.reload(rec)
 try:
     import tarjetas
-    if getattr(tarjetas, "VERSION", 0) != 8:
+    if getattr(tarjetas, "VERSION", 0) != 9:
         tarjetas = importlib.reload(tarjetas)
 except Exception:
     tarjetas = None  # si falta tarjetas.py la app funciona igual, solo sin las tarjetas con foto y calendario
@@ -399,6 +399,29 @@ section.main, .main, [role="tabpanel"], [data-baseweb="tab-panel"] {
 .nivel { display:flex; align-items:center; gap:14px; background:#DDEFD8; border-radius:24px; padding:16px 18px; margin:2px 0 10px; color:#1D3327; }
 .nivel i { font-style:normal; font-size:2.3rem; line-height:1; }
 .nivel b { display:block; font-size:1.25rem; font-weight:600; }
+.nivel i:has(+ div .n-grande) { font-size:3.1rem; }
+.nivel .n-grande { font-size:1.75rem; line-height:1.1; margin:1px 0 4px; }
+.ganadas { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:8px; margin:2px 0 6px; }
+.ganadas div { border:1px solid #9DC2A5; border-radius:18px; padding:11px 4px; text-align:center; font-size:.78rem; line-height:1.2; font-weight:500; color:#1F5B3A; }
+.ganadas i { display:block; font-style:normal; font-size:2rem; line-height:1.2; margin-bottom:4px; }
+.proxima { background:#FFF0B8; border-radius:22px; padding:13px 18px; font-size:.95rem; color:#1D3327; }
+.proxima b { display:block; font-size:1.12rem; font-weight:600; margin:1px 0; }
+.st-key-volver_logros button, .st-key-volver_opciones button { background:transparent !important; border-color:transparent !important; box-shadow:none !important; width:auto !important; min-height:40px; padding:.3rem .8rem .3rem .1rem !important; }
+.st-key-volver_logros [data-testid="stMarkdownContainer"] p, .st-key-volver_opciones [data-testid="stMarkdownContainer"] p { color:#1F6B3E !important; font-weight:500; }
+/* Opciones de tarjeta: todo el cuadro es el botón */
+.st-key-opciones_tarjeta [data-testid="stHorizontalBlock"] { flex-wrap:nowrap !important; gap:12px !important; }
+.st-key-opciones_tarjeta [data-testid="stColumn"] { min-width:0 !important; flex:1 1 0 !important; }
+.st-key-opciones_tarjeta [class*="st-key-op_"] { position:relative; }
+.opcion { border:1px solid #C9DCC6; border-radius:22px; overflow:hidden; background:#fff; padding-bottom:12px; color:#1D3327; }
+.opcion img { display:block; width:100% !important; height:auto !important; aspect-ratio:7/5; }
+.opcion b { display:block; font-weight:600; color:#1F5B3A; padding:10px 13px 0; line-height:1.2; }
+.opcion span { display:block; font-size:.84rem; color:#55695D; padding:2px 13px 0; line-height:1.25; }
+.st-key-opciones_tarjeta [class*="st-key-elige_"] { position:absolute !important; inset:0; width:auto !important; height:auto !important; z-index:2; }
+.st-key-opciones_tarjeta [class*="st-key-elige_"] div { height:100% !important; width:100% !important; }
+.st-key-opciones_tarjeta [class*="st-key-elige_"] button { width:100% !important; height:100% !important; background:transparent !important; border-color:transparent !important; border-radius:22px !important; box-shadow:none !important; }
+.st-key-opciones_tarjeta [class*="st-key-elige_"] button * { color:transparent !important; }
+.st-key-opciones_tarjeta [class*="st-key-elige_"] button:active { background:rgba(31,107,62,.12) !important; }
+.st-key-opciones_tarjeta [class*="st-key-elige_"] button:focus-visible { outline:3px solid #7FA88A !important; }
 /* Tarjetas de comida, una fruta y un color por tiempo */
 [class*="st-key-tarjeta_"] { border:0 !important; border-radius:26px !important; padding:16px 18px !important; box-shadow:none !important; gap:.7rem !important; }
 .t-cab { display:flex; gap:14px; align-items:center; }
@@ -1595,11 +1618,11 @@ FRUTAS = {
 }
 
 
-def imagen_svg(dibujo: str, caja: int, tam: int, texto: str = "") -> str:
+def imagen_svg(dibujo: str, caja: int, tam: int, texto: str = "", alto: int = 0) -> str:
     """Streamlit limpia los <svg> sueltos; como imagen sí se ven."""
     import base64
 
-    svg = f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {caja} {caja}">{dibujo}</svg>'
+    svg = f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {caja} {alto or caja}">{dibujo}</svg>'
     datos = base64.b64encode(svg.encode()).decode()
     return f'<img src="data:image/svg+xml;base64,{datos}" width="{tam}" height="{tam}" alt="{html.escape(texto)}">'
 
@@ -2533,13 +2556,12 @@ def pantalla_aviso():
         '<div class="hero"><div class="logo">🔒</div><h1>Aviso de privacidad</h1>'
         "<p>Antes de empezar, lee cómo cuidamos tu información.</p></div>"
     )
-    with st.container(border=True, height=380):
+    with st.container(border=True, height=300):
         st.markdown(texto_aviso())
-    acepto = st.checkbox(
-        "Leí el aviso de privacidad y doy mi consentimiento expreso para el tratamiento de mis "
-        "datos personales, incluidos mis datos de salud."
-    )
-    if st.button("Continuar", type="primary", disabled=not acepto, width="stretch"):
+    # Sin casilla: en el celular costaba atinarle, y el botón seguía apagado hasta que la app respondía
+    st.markdown("Al tocar **Acepto y continuar**, confirmo que leí el aviso de privacidad y doy mi consentimiento expreso "
+                "para el tratamiento de mis datos personales, incluidos mis datos de salud.")
+    if st.button("Acepto y continuar", type="primary", width="stretch", key="acepto_aviso"):
         idx = idx_paciente(p["id_paciente"])
         momento = ahora_mx().strftime("%Y-%m-%d %H:%M")
         actualizar_celda("Pacientes", idx, "acepto_aviso", momento)
@@ -2649,8 +2671,7 @@ def cuadro_cita(proxima: pd.DataFrame):
 
 def ir_a(seccion: str, tarjeta: str = ""):
     st.session_state["nav_pac"] = seccion
-    if tarjeta:
-        st.session_state["cual_tarjeta"] = tarjeta
+    ver_tarjetas(tarjeta)
 
 
 def proximas_de(pid: str, citas: pd.DataFrame, ahora: datetime) -> pd.DataFrame:
@@ -2676,7 +2697,7 @@ def vista_paciente():
     if st.session_state.get("nav_pac") not in SECCIONES:
         st.session_state["nav_pac"] = "Inicio"
     seccion = st.radio("Sección", SECCIONES, horizontal=True, width="stretch",
-                       label_visibility="collapsed", key="nav_pac",
+                       label_visibility="collapsed", key="nav_pac", on_change=ver_tarjetas, args=("",),
                        format_func=lambda x: f":material/{ICONOS[x]}: {x}")
     {"Inicio": pac_inicio, "Menú": pac_menu, "Progreso": pac_progreso,
      "Logros": pac_logros, "Citas": pac_citas}[seccion](p, p["id_paciente"], ahora_mx())
@@ -2799,7 +2820,7 @@ def pac_inicio(p: dict, pid: str, ahora: datetime):
         cuadro_cita(proximas_de(pid, citas_todas(), ahora))
     if tarjetas:
         st.button(":material/photo_camera: Crear mi tarjeta para Instagram", key="ir_tarjetas", type="primary",
-                  width="stretch", on_click=ir_a, args=("Logros",))
+                  width="stretch", on_click=ir_a, args=("Logros", "elegir"))
 
 
 def pac_menu(p: dict, pid: str, ahora: datetime):
@@ -3015,9 +3036,7 @@ def elegir_resultados(pid: str) -> tuple:
 def poner_editor(datos: dict, archivo: str, pid: str, con_foto: bool = False):
     import streamlit.components.v1 as components
 
-    alto = (tarjetas.ALTO_EDITOR if con_foto else 720) - (0 if es_celular() else 120)
-    if datos["resultados"]:
-        alto += tarjetas.ALTO_RESULTADOS if es_celular() else 140
+    alto = tarjetas.ALTO_EDITOR if con_foto else 800  # el editor lo ajusta solo a lo que ocupa
     components.html(tarjetas.editor_html(datos, archivo, pid, con_foto, MAX_RESULTADOS), height=alto)
 
 
@@ -3093,78 +3112,125 @@ def imagen_avance(pid: str, paciente: dict, med: pd.DataFrame):
                               version_tarjetas()), f"avance_{nombre}.png", f"panel_{pid}")
 
 
-@st.fragment  # cambiar de tarjeta, mes o color solo vuelve a cargar esta parte, no toda la página
-def compartir(p: dict, pid: str, c: dict):
-    opciones = (["Mi cambio físico"] if tarjetas else []) + (["Mi mes"] if tarjetas and c["total"] else []) + ["Mi progreso"]
-    cual = opciones[0]
-    if len(opciones) > 1:
-        cual = st.radio("Tarjeta", opciones, horizontal=True, width="stretch",
-                        label_visibility="collapsed", key="cual_tarjeta")
+def _persona(x: float, ropa: str, ancho: int = 21) -> str:
+    return (f'<g transform="translate({x} 0)"><path d="M{-ancho} 100c0-26 6-36 {ancho}-36s{ancho} 10 {ancho} 36Z" fill="{ropa}"/>'
+            '<rect x="-5" y="52" width="10" height="16" rx="4" fill="#C98F6A"/><ellipse cy="42" rx="12" ry="15" fill="#D9A07C"/>'
+            '<path d="M-13 41c-2-15 5-21 13-21s15 6 13 21c-2-7-5-10-9-11-5 2-12 1-14 1-2 3-3 6-3 10Z" fill="#3A2A22"/></g>')
+
+
+OPCIONES_TARJETA = {  # nombre: (explicación, dibujo de 140 x 100)
+    "Una foto": ("De hoy, con tus días", '<rect width="140" height="100" fill="#F6D9B8"/><circle cx="112" cy="24" r="17" fill="#fff" opacity=".5"/>'
+                 + _persona(70, "#1F6B3E", 24) + '<rect x="16" y="82" width="108" height="12" rx="5" fill="#17452A"/><rect x="24" y="86" width="42" height="4" rx="2" fill="#fff"/>'),
+    "Antes y después": ("Con dos fotos", '<rect width="140" height="100" fill="#CFC8BB"/><path d="M80 0h60v100H60Z" fill="#A9CDBE"/>'
+                        + _persona(34, "#7D8A91", 23) + _persona(106, "#1C2B36", 20) + '<path d="M79 0h3L62 100h-3Z" fill="#F28C28"/>'),
+    "Mi mes": ("Los días que cumpliste", '<rect width="140" height="100" fill="#F7F5EF"/><rect x="22" y="12" width="52" height="9" rx="4" fill="#2F4A34"/>'
+               + "".join(f'<circle cx="{28 + 14 * (n % 7)}" cy="{36 + 14 * (n // 7)}" r="5" fill="{"#D9DED6" if n in (5, 11, 16, 24, 25, 26, 27, 28, 29, 30) else "#2F6B45"}"/>' for n in range(31))),
+    "Mi progreso": ("Tus números", '<rect width="140" height="100" fill="#2F5A40"/><circle cx="126" cy="8" r="34" fill="#fff" opacity=".08"/>'
+                    '<rect x="20" y="16" width="58" height="20" rx="6" fill="#CFE6D5"/>'
+                    + "".join(f'<rect x="20" y="{52 + 14 * n}" width="{a}" height="5" rx="2.5" fill="#fff" opacity=".6"/><rect x="104" y="{52 + 14 * n}" width="16" height="5" rx="2.5" fill="#fff"/>'
+                              for n, a in enumerate((52, 40, 58)))),
+}
+
+
+def ver_tarjetas(que: str = "elegir"):
+    """Qué se ve en Logros: "" sus logros, "elegir" las opciones, o el nombre de una tarjeta."""
+    st.session_state["paso_tarjeta"] = que
+
+
+def elegir_tarjeta(c: dict):
+    st.button("‹ Volver", key="volver_logros", type="tertiary", on_click=ver_tarjetas, args=("",))
+    st.html('<div class="titular">¿Qué quieres compartir?</div>')
+    # Sin días cumplidos todavía no hay con qué armar "Una foto" ni "Mi mes"
+    opciones = [x for x in OPCIONES_TARJETA if c["total"] or x in ("Antes y después", "Mi progreso")]
+    with st.container(key="opciones_tarjeta"):
+        for n in range(0, len(opciones), 2):
+            for col, x in zip(st.columns(2), opciones[n:n + 2]):
+                detalle, dibujo = OPCIONES_TARJETA[x]
+                with col.container(key=f"op_{slug(x)}"):
+                    st.html(f'<div class="opcion">{imagen_svg(dibujo, 140, 140, alto=100)}<b>{x}</b><span>{detalle}</span></div>')
+                    st.button(f"{x}: {detalle}", key=f"elige_{slug(x)}", width="stretch", on_click=ver_tarjetas, args=(x,))
+
+
+def crear_tarjeta(que: str, p: dict, pid: str, c: dict):
+    st.button("‹ Volver", key="volver_opciones", type="tertiary", on_click=ver_tarjetas)
     disponibles = tuple((opcion, *vals) for opcion, vals in resultados_de(pid).items())
-    if not disponibles:
-        st.caption("Cuando tengas dos mediciones, aquí podrás agregar a tu tarjeta cuánto has cambiado.")
-    if cual == "Mi progreso":
-        tarjeta_progreso(p, pid, disponibles)
-        return
     nombre = (str(p.get("nombre", "")).split() or ["Paciente"])[0].title()
-    if cual == "Mi mes":
+    if que == "Mi progreso":
+        tarjeta_progreso(p, pid, disponibles)
+    elif que == "Antes y después":
+        poner_editor(capas_cambio(c["total"], disponibles, version_tarjetas()), "mi_cambio.jpg", pid, con_foto=True)
+    elif que == "Mi mes":
         meses = sorted({(f.year, f.month) for f in c["dias"]}, reverse=True)
-        anio, mes = st.selectbox("Mes", meses, key="mes_tarjeta",
-                                 format_func=lambda x: f"{MESES_LARGOS[x[1] - 1].capitalize()} {x[0]}")
+        anio, mes = meses[0]
+        if len(meses) > 1:
+            anio, mes = st.selectbox("Mes", meses, key="mes_tarjeta",
+                                     format_func=lambda x: f"{MESES_LARGOS[x[1] - 1].capitalize()} {x[0]}")
         poner_editor(piezas_calendario(nombre, anio, mes, tuple(c["dias"]), disponibles, version_tarjetas()),
                      f"mi_plan_{MESES_LARGOS[mes - 1]}_{anio}.png", pid)
-        return
-
-    # Quien aún no cumple su primer día solo tiene el antes y después
-    fotos = "Antes y después" if not c["total"] else st.segmented_control(
-        "Fotos", ["Una foto", "Antes y después"], default="Una foto", key="fotos_tarjeta", label_visibility="collapsed")
-    if fotos == "Antes y después":
-        poner_editor(capas_cambio(c["total"], disponibles, version_tarjetas()), "mi_cambio.jpg", pid, con_foto=True)
-        return
-
-    dia = c["dias"][-1]  # el último día cumplido, para que los números coincidan con la fecha
-    mes = MESES_LARGOS[dia.month - 1]
-    fecha = {"corta": f"{DIAS[dia.weekday()][:3]} {dia.day} de {mes}", "mini": f"{dia.day} {MESES[dia.month - 1]}",
-             "mes": mes}
-    poner_editor(capas_foto(c["total"], rec.del_mes(c["dias"], dia), c["racha"], fecha, nombre, disponibles,
-                            version_tarjetas()), f"mi_dia_{c['total']}.jpg", pid, con_foto=True)
+    else:
+        dia = c["dias"][-1]  # el último día cumplido, para que los números coincidan con la fecha
+        mes = MESES_LARGOS[dia.month - 1]
+        fecha = {"corta": f"{DIAS[dia.weekday()][:3]} {dia.day} de {mes}", "mini": f"{dia.day} {MESES[dia.month - 1]}",
+                 "mes": mes}
+        poner_editor(capas_foto(c["total"], rec.del_mes(c["dias"], dia), c["racha"], fecha, nombre, disponibles,
+                                version_tarjetas()), f"mi_dia_{c['total']}.jpg", pid, con_foto=True)
 
 
+@st.fragment  # pasar de una pantalla a otra solo vuelve a cargar esta parte
 def pac_logros(p: dict, pid: str, ahora: datetime):
     c = constancia(pid)
-    st.subheader("Comparte tus logros en Instagram")
-    compartir(p, pid, c)
+    paso = st.session_state.get("paso_tarjeta", "")
+    if tarjetas and paso in OPCIONES_TARJETA and (c["total"] or paso in ("Antes y después", "Mi progreso")):
+        crear_tarjeta(paso, p, pid, c)
+        return
+    if tarjetas and paso:
+        elegir_tarjeta(c)
+        return
 
-    st.subheader(f"Reto de {MESES_LARGOS[ahora.month - 1]}")
+    icono, nombre_nivel, faltan = rec.nivel(c["total"])
+    siguiente = next((n for d, _, n in rec.NIVELES if d > c["total"]), None)
+    if c["racha"]:
+        arriba, grande = "Llevas", plural(c["racha"], "día seguido", "días seguidos")
+    elif c["total"]:
+        arriba, grande = "Ya sumaste", plural(c["total"], "día cumplido", "días cumplidos")
+    else:
+        arriba, grande = "Tu primer logro", "está a un día"
+    nivel = (f"Nivel {nombre_nivel}, te {'falta' if faltan == 1 else 'faltan'} {plural(faltan, 'día', 'días')} para {siguiente}"
+             if faltan else f"Nivel {nombre_nivel}, el más alto")
+    st.html(f'<div class="nivel"><i>{icono}</i><div>{arriba}<b class="n-grande">{grande}</b>{nivel}</div></div>')
+    if tarjetas:
+        st.button("Crear tarjeta para Instagram", key="crear_tarjeta", type="primary", width="stretch", on_click=ver_tarjetas)
+
     falta = rec.META_RETO - c["mes"]
     texto = "¡Reto cumplido!" if falta <= 0 else f"Te {'falta' if falta == 1 else 'faltan'} {plural(falta, 'día', 'días')}"
-    st.html(f'<div class="caja"><div class="fila-n"><b>Cumple tu menú {rec.META_RETO} días</b>'
+    st.html(f'<div class="caja"><div class="fila-n"><b>Reto de {MESES_LARGOS[ahora.month - 1]}</b>'
             f'<b>{c["mes"]}/{rec.META_RETO}</b></div>{barra_html(c["mes"], rec.META_RETO)}'
             f'<div class="suave">{texto}</div></div>')
 
-    st.subheader("Mi constancia")
-    icono, nombre_nivel, faltan = rec.nivel(c["total"])
-    sub = (f"Te {'falta' if faltan == 1 else 'faltan'} {plural(faltan, 'día', 'días')} para el siguiente nivel."
-           if faltan else "Llegaste al nivel más alto.")
-    st.html(f'<div class="nivel"><i>{icono}</i><div><b>Nivel {nombre_nivel}</b>{sub}</div></div>')
-    st.html(minis_html([("Racha", plural(c["racha"], "día", "días")),
-                        ("Mejor racha", plural(c["mejor"], "día", "días")), ("Días cumplidos", c["total"])]))
-    st.caption(
-        "Un día cuenta cuando marcas al menos el 80% de tus comidas. "
-        f"Cada {rec.DIAS_POR_DESCANSO} días de racha ganas un descanso: si un día no puedes, tu racha sigue. "
-        f"¿Se te pasó registrar? En Inicio puedes anotar hasta {rec.DIAS_AL_DIA} días atrás. "
-        + ("Tienes 1 descanso guardado." if c["descansos"] == 1 else f"Tienes {c['descansos']} descansos guardados.")
-    )
-
-    st.subheader("Insignias")
     por_fecha, vigente = menus_de(pid)
     meta_agua = (meta_agua_menu(por_fecha[vigente]) if por_fecha else None) or meta_agua_de(p)
-    consultas = consultas_de(pid)
-    st.html('<div class="medallas">' + "".join(
-        f'<div class="medalla{"" if n >= m else " falta"}"><i>{e}</i><div><b>{t}</b>'
-        f'<span class="suave">{"Lograda" if n >= m else f"{n} de {m}"}</span></div></div>'
-        for e, t, n, m in rec.insignias(c["dias"], c["mejor"], dias_con_agua(pid, meta_agua), consultas)
-    ) + "</div>")
+    todas = rec.insignias(c["dias"], c["mejor"], dias_con_agua(pid, meta_agua), consultas_de(pid))
+    ganadas = [x for x in todas if x[2] >= x[3]]
+    st.subheader("Mis insignias")
+    if ganadas:
+        st.html('<div class="ganadas">' + "".join(f"<div><i>{e}</i>{n}</div>" for e, n, _, _ in ganadas[-4:]) + "</div>")
+    proxima = max((x for x in todas if x[2] < x[3]), key=lambda x: x[2] / x[3], default=None)
+    if proxima:
+        e, n, a, m = proxima
+        st.html(f'<div class="proxima">Tu próxima insignia<b>{e} {n}</b>Llevas {a} de {m}</div>')
+    with st.expander(f"Ver las {len(todas)} insignias"):
+        st.html('<div class="medallas">' + "".join(
+            f'<div class="medalla{"" if n >= m else " falta"}"><i>{e}</i><div><b>{t}</b>'
+            f'<span class="suave">{"Lograda" if n >= m else f"{n} de {m}"}</span></div></div>' for e, t, n, m in todas) + "</div>")
+    with st.expander("¿Cómo se cuentan mis días?"):
+        st.html(minis_html([("Racha", plural(c["racha"], "día", "días")),
+                            ("Mejor racha", plural(c["mejor"], "día", "días")), ("Días cumplidos", c["total"])]))
+        st.caption(
+            "Un día cuenta cuando marcas al menos el 80% de tus comidas. "
+            f"Cada {rec.DIAS_POR_DESCANSO} días de racha ganas un descanso: si un día no puedes, tu racha sigue. "
+            f"¿Se te pasó registrar? En Inicio puedes anotar hasta {rec.DIAS_AL_DIA} días atrás. "
+            + ("Tienes 1 descanso guardado." if c["descansos"] == 1 else f"Tienes {c['descansos']} descansos guardados.")
+        )
 
 
 def pac_citas(p: dict, pid: str, ahora: datetime):
