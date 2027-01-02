@@ -213,8 +213,8 @@ def vacio(icono: str, texto: str):
     st.html(f'<div class="vacio"><div class="icono">{icono}</div>{html.escape(texto)}</div>')
 
 # Espacio entre la barra de secciones y la orilla de abajo en el celular. Con 56 no la tapa el botón rojo
-# "Hosted with Streamlit"; en un servidor propio, sin ese botón, cámbialo a 10.
-SEPARACION_BARRA = 56
+# "Hosted with Streamlit"; en un servidor propio no sale ese botón (el Dockerfile lo avisa) y basta con 10.
+SEPARACION_BARRA = 10 if os.environ.get("SERVIDOR_PROPIO") else 56
 
 CSS_EXTRA = """<style>
 [class*="st-key-tarjeta_"] {
@@ -4254,7 +4254,8 @@ def resumen_importar(plan: dict) -> str:
 
 
 def mensaje_acceso(a: dict) -> str:
-    liga = str(st.secrets.get("url_app", "https://sofiagauna-nutricion.streamlit.app/"))
+    dominio = os.environ.get("RAILWAY_PUBLIC_DOMAIN")  # Railway pone aquí la dirección de la app
+    liga = f"https://{dominio}/" if dominio else str(st.secrets.get("url_app", "https://sofiagauna-nutricion.streamlit.app/"))
     return (f"Hola {str(a['nombre']).split()[0].title()}, ya puedes ver tu menú y tu progreso en la app: {liga}\n"
             f"Tu usuario: {usuario_de(a)} (los últimos 4 dígitos de tu celular)\nTu PIN temporal: {PIN_TEMPORAL}\n"
             "Al entrar te pedirá tu celular completo y crear tu propio PIN 🌿")
