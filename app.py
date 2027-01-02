@@ -497,6 +497,15 @@ input:-webkit-autofill, input:-webkit-autofill:hover, input:-webkit-autofill:foc
 .lista table { border-collapse:collapse; width:100%; font-size:.95rem; color:#1D3327; }
 .lista th { text-align:left; background:#DDEFD8; color:#1F5B3A; font-weight:600; padding:10px 14px; white-space:nowrap; }
 .lista td { padding:10px 14px; border-top:1px solid #E8EFE8; }
+/* Lista de pacientes */
+[class*="st-key-filapac_"] { border:1px solid #DCE9DA; border-radius:18px; padding:10px 12px 10px 18px; background:#FFFFFF; }
+[class*="st-key-filapac_"] [data-testid="stHorizontalBlock"] { flex-wrap:nowrap !important; gap:10px; }
+[class*="st-key-filapac_"] [data-testid="stColumn"] { min-width:0 !important; }
+[class*="st-key-filapac_"] [data-testid="stColumn"]:last-child { flex:0 0 96px !important; width:96px !important; }
+.fp-nom { font-weight:600; font-size:17px; color:#1D3327; line-height:1.3; overflow-wrap:anywhere; }
+.fp-nom span { font-weight:400; font-size:13.5px; color:#55695D; margin-left:4px; }
+.fp-dat { font-size:14.5px; color:#55695D; line-height:1.45; }
+.fp-dat b { color:#1F5B3A; font-weight:600; } .fp-dat b.no { color:#A8330F; }
 /* Línea que Streamlit dibuja debajo de las pestañas */
 [data-testid="stTabs"] .react-aria-SelectionIndicator { display:none !important; }
 [data-testid="stTabs"] [role="tablist"]::after { display:none !important; }
@@ -690,17 +699,20 @@ def siguiente_id(serie: pd.Series, prefijo: str) -> str:
     return f"{prefijo}{(0 if pd.isna(maximo) else int(maximo)) + 1:03d}"
 
 
-# ================================================================ Contraseñas
-def crear_hash(password: str) -> str:
+# ================================================================ Acceso de los pacientes: usuario y PIN
+PIN_TEMPORAL = "2027"  # con este entran la primera vez; ahí mismo confirman su celular y crean el suyo
+
+
+def crear_hash(password: str, pin: bool = True) -> str:
+    """'sal$hash$pin'. Las contraseñas de antes, con letras, no llevan la marca final."""
     sal = os.urandom(16)
     h = hashlib.pbkdf2_hmac("sha256", password.encode(), sal, 200_000).hex()
-    return f"{sal.hex()}${h}"
+    return f"{sal.hex()}${h}" + ("$pin" if pin else "")
 
 
 def verificar(password: str, guardado: str) -> bool:
-    """El Sheet guarda 'sal$hash'."""
     try:
-        sal, hash_guardado = guardado.split("$")
+        sal, hash_guardado = guardado.removesuffix("$pin").split("$")
         calculado = hashlib.pbkdf2_hmac(
             "sha256", password.encode(), bytes.fromhex(sal), 200_000
         ).hex()
@@ -708,6 +720,52 @@ def verificar(password: str, guardado: str) -> bool:
         return False
     return hmac.compare_digest(calculado, hash_guardado)
 
+
+def celular_de(p) -> str:
+    """Los 10 dígitos de su celular, o vacío si no está completo."""
+    d = re.sub(r"\D", "", str(p.get("telefono", "")))[-10:]
+    return d if len(d) == 10 else ""
+
+
+def usuario_de(p) -> str:
+    """Los últimos 4 dígitos de su celular; si no tiene celular, el número de su código."""
+    return celular_de(p)[-4:] or str(p["id_paciente"]).lstrip("P")
+
+
+def buscar_usuario(texto: str) -> pd.DataFrame:
+    """Pacientes con acceso que pueden ser ese usuario: 4 dígitos, el celular completo o su código (P012 o 012)."""
+    pacientes, t = leer("Pacientes"), texto.strip().upper()
+    pacientes = pacientes[pacientes["activo"].astype(str).str.strip().str.upper() == "SI"]
+    d = re.sub(r"\D", "", t)
+    if re.fullmatch(r"P\d+|\d{1,3}", t):
+        return pacientes[pacientes["id_paciente"] == f"P{int(d):03d}"]
+    if len(d) != 4 and len(d) < 10:
+        return pacientes.iloc[0:0]
+    return pacientes[[bool(c) and (c[-4:] == d if len(d) == 4 else c == d[-10:])
+                      for c in (celular_de(f) for _, f in pacientes.iterrows())]]
+
+
+def pin_debil(pin: str, p) -> bool:
+    """Los que cualquiera probaría primero."""
+    return pin in (PIN_TEMPORAL, "1234", "4321", "0123", celular_de(p)[-4:]) or len(set(pin)) == 1
+
+
+def teclado_numerico():
+    """En el celular, los cuadros de usuario y PIN abren el teclado de números."""
+    import streamlit.components.v1 as components
+
+    components.html("""<script>
+const d = window.parent.document;
+function pon() {
+  d.querySelectorAll('[class*="st-key-num_"] input').forEach(x => {
+    if (x.inputMode !== "numeric") { x.inputMode = "numeric"; x.setAttribute("pattern", "[0-9]*"); }
+  });
+}
+pon();
+const o = new MutationObserver(pon);
+o.observe(d.body, {childList: true, subtree: true});
+window.addEventListener("pagehide", () => o.disconnect());
+</script>""", height=0)
 
 
 def numero(valor):
@@ -2735,27 +2793,65 @@ así como revocar tu consentimiento, comunicándote a: {contacto}.
 # ================================================================ Login y pantallas previas
 MAX_INTENTOS = 5
 BLOQUEO_SEG = 60
+# Un PIN solo tiene 10,000 combinaciones: cada 5 fallos la espera crece, para que no se pueda adivinar probando
+ESPERAS_PIN = [15 * 60, 60 * 60, 24 * 60 * 60]
 
 
 @st.cache_resource
 def _intentos() -> dict:
-    """{cuenta: [fallos, bloqueada hasta]}. Se comparte: recargar la página no lo reinicia."""
+    """{cuenta: [fallos, bloqueada hasta, veces que se bloqueó]}. Se comparte: recargar la página no lo reinicia."""
     return {}
 
 
 def segundos_bloqueo(cuenta: str) -> int:
-    return max(0, math.ceil(_intentos().get(cuenta, [0, 0])[1] - time.time()))
+    return max(0, math.ceil(_intentos().get(cuenta, [0, 0, 0])[1] - time.time()))
 
 
-def anotar_intento(cuenta: str, bien: bool):
+def espera_texto(segundos: int) -> str:
+    if segundos <= 60:
+        return plural(segundos, "segundo", "segundos")
+    minutos = math.ceil(segundos / 60)
+    return plural(minutos, "minuto", "minutos") if minutos < 60 else plural(math.ceil(minutos / 60), "hora", "horas")
+
+
+def anotar_intento(cuenta: str, bien: bool, esperas: list = (BLOQUEO_SEG,)):
     if bien:
         _intentos().pop(cuenta, None)
         return
-    fallos = _intentos().get(cuenta, [0, 0])[0] + 1
-    if fallos >= MAX_INTENTOS:
-        _intentos()[cuenta] = [0, time.time() + BLOQUEO_SEG]
+    fallos, _, veces = _intentos().get(cuenta, [0, 0, 0])
+    if fallos + 1 >= MAX_INTENTOS:
+        _intentos()[cuenta] = [0, time.time() + esperas[min(veces, len(esperas) - 1)], veces + 1]
     else:
-        _intentos()[cuenta] = [fallos, 0]
+        _intentos()[cuenta] = [fallos + 1, 0, veces]
+
+
+def entrar_paciente(usuario: str, pin: str) -> str:
+    """Abre la sesión y regresa vacío, o regresa el aviso que hay que mostrar."""
+    posibles = buscar_usuario(usuario)
+    espera = max((segundos_bloqueo(x) for x in posibles["id_paciente"]), default=0)
+    if espera:
+        return f"Demasiados intentos. Espera {espera_texto(espera)} o pídele a tu nutrióloga que restablezca tu PIN."
+    hallados = []
+    for _, f in posibles.iterrows():
+        guardado, p = str(f["contrasena"]), f.to_dict()
+        es_pin = guardado.endswith("$pin")
+        temporal = str(p.get("cambiar_pwd", "")).strip().upper() == "SI" or not es_pin
+        if verificar(pin, guardado):
+            hallados.append({**p, "cambiar_pwd": "SI" if temporal else "NO",
+                             "confirmar_celular": es_pin and temporal})
+        elif not es_pin and pin == PIN_TEMPORAL and celular_de(p):  # aún tenía contraseña de las de antes
+            hallados.append({**p, "cambiar_pwd": "SI", "confirmar_celular": True})
+    if not hallados:
+        for x in posibles["id_paciente"]:
+            anotar_intento(x, False, ESPERAS_PIN)
+        return "Usuario o PIN incorrectos."
+    if len(hallados) > 1:  # dos pacientes con la misma terminación y el mismo PIN
+        if len({celular_de(p) for p in hallados}) > 1:
+            return "Escribe tu celular completo (10 dígitos) en Usuario."
+        return f"Ese celular lo usan dos pacientes. Entra con tu código, por ejemplo {hallados[0]['id_paciente'].lstrip('P')}. Pídeselo a tu nutrióloga."
+    anotar_intento(hallados[0]["id_paciente"], True)
+    st.session_state.paciente = hallados[0]
+    return ""
 
 
 def pantalla_login():
@@ -2767,28 +2863,18 @@ def pantalla_login():
 
     with tab_pac:
         with st.form("login"):
-            pid = st.text_input("Código de paciente", placeholder="P001").strip().upper()
-            pwd = st.text_input("Contraseña", type="password")
+            usuario = st.text_input("Usuario", placeholder="Últimos 4 dígitos de tu celular", key="num_usuario")
+            pin = st.text_input("PIN", type="password", placeholder="4 dígitos", key="num_pin")
             entrar = st.form_submit_button("Entrar", type="primary", width="stretch")
-        if entrar and not pid:
-            st.error("Escribe tu código de paciente.")
-        elif entrar and segundos_bloqueo(pid):
-            st.error(f"Demasiados intentos. Espera {segundos_bloqueo(pid)} segundos.")
+        teclado_numerico()
+        if entrar and not (usuario.strip() and pin):
+            st.error("Escribe tu usuario y tu PIN.")
         elif entrar:
-            pacientes = leer("Pacientes")
-            fila = pacientes[pacientes["id_paciente"] == pid]
-            bien = (
-                not fila.empty
-                and str(fila.iloc[0]["activo"]).strip().upper() == "SI"
-                and verificar(pwd, str(fila.iloc[0]["contrasena"]))
-            )
-            if not fila.empty:
-                anotar_intento(pid, bien)
-            if bien:
-                st.session_state.paciente = fila.iloc[0].to_dict()
-                st.rerun()
+            aviso = entrar_paciente(usuario, pin.strip())
+            if aviso:
+                st.error(aviso)
             else:
-                st.error("Código o contraseña incorrectos.")
+                st.rerun()
 
     with tab_nut:
         with st.form("login_admin"):
@@ -2832,39 +2918,51 @@ def pantalla_aviso():
     boton_salir("salir_aviso")
 
 
-def formulario_contrasena(p: dict, pedir_actual: bool, clave: str) -> bool:
-    with st.form(clave, clear_on_submit=True):
-        actual = st.text_input("Contraseña actual", type="password") if pedir_actual else ""
-        nueva = st.text_input("Nueva contraseña", type="password")
-        confirma = st.text_input("Repite la nueva contraseña", type="password")
-        enviar = st.form_submit_button("Guardar contraseña", type="primary", width="stretch")
+def formulario_pin(p: dict, pedir_actual: bool, clave: str) -> bool:
+    confirmar = not pedir_actual and bool(p.get("confirmar_celular"))
+    with st.form(clave, clear_on_submit=False):
+        actual = st.text_input("PIN actual", type="password", key=f"num_a_{clave}") if pedir_actual else ""
+        celular = st.text_input("Tu celular completo (10 dígitos)", key=f"num_c_{clave}",
+                                help="Para confirmar que eres tú.") if confirmar else ""
+        nueva = st.text_input("PIN nuevo (4 dígitos)", type="password", key=f"num_n_{clave}").strip()
+        otra = st.text_input("Repite el PIN nuevo", type="password", key=f"num_r_{clave}").strip()
+        enviar = st.form_submit_button("Guardar PIN", type="primary", width="stretch")
+    teclado_numerico()
     if not enviar:
         return False
     idx = idx_paciente(p["id_paciente"])
-    guardada = str(leer("Pacientes").loc[idx, "contrasena"])
-    if pedir_actual and not verificar(actual, guardada):
-        st.error("La contraseña actual no es correcta.")
-    elif len(nueva) < 6:
-        st.error("La nueva contraseña debe tener al menos 6 caracteres.")
-    elif nueva != confirma:
-        st.error("Las contraseñas no coinciden.")
-    elif verificar(nueva, guardada):
-        st.error("Elige una contraseña diferente a la anterior.")
+    ficha = leer("Pacientes").loc[idx]
+    cuenta = f"confirmar {p['id_paciente']}"
+    if segundos_bloqueo(cuenta):
+        st.error(f"Demasiados intentos. Espera {espera_texto(segundos_bloqueo(cuenta))} o habla con tu nutrióloga.")
+    elif not re.fullmatch(r"[0-9]{4}", nueva):
+        st.error("El PIN debe ser de 4 números.")
+    elif nueva != otra:
+        st.error("Los dos PIN no son iguales.")
+    elif pin_debil(nueva, ficha):
+        st.error("Ese PIN es muy fácil de adivinar. Elige otro.")
+    elif pedir_actual and not verificar(actual.strip(), str(ficha["contrasena"])):
+        anotar_intento(cuenta, False, ESPERAS_PIN)
+        st.error("Tu PIN actual no es correcto.")
+    elif confirmar and (not celular_de(ficha) or re.sub(r"\D", "", celular)[-10:] != celular_de(ficha)):
+        anotar_intento(cuenta, False, ESPERAS_PIN)
+        st.error("Ese celular no es el que tiene registrado tu nutrióloga.")
     else:
+        anotar_intento(cuenta, True)
         bd.actualizar_celdas("Pacientes", idx, {"contrasena": crear_hash(nueva), "cambiar_pwd": "NO"})
         st.session_state.paciente["cambiar_pwd"] = "NO"
         return True
     return False
 
 
-def pantalla_primera_contrasena():
+def pantalla_primer_pin():
     p = st.session_state.paciente
     st.html(
-        '<div class="hero"><div class="logo">🔑</div><h1>Crea tu contraseña</h1>'
-        "<p>La que te dio tu nutrióloga es temporal. Elige una que solo tú conozcas.</p></div>"
+        '<div class="hero"><div class="logo">🔑</div><h1>Crea tu PIN</h1>'
+        "<p>Son 4 números que solo tú conozcas. Con ellos entrarás a la app.</p></div>"
     )
-    if formulario_contrasena(p, pedir_actual=False, clave="primera_pwd"):
-        st.toast("Contraseña guardada ✅")
+    if formulario_pin(p, pedir_actual=False, clave="primer_pin"):
+        st.toast("PIN guardado ✅")
         st.rerun()
     boton_salir("salir_pwd")
 
@@ -2966,9 +3064,9 @@ def vista_paciente():
 
     st.write("")
     with st.expander("⚙️ Mi cuenta"):
-        st.markdown("**Cambiar contraseña**")
-        if formulario_contrasena(p, pedir_actual=True, clave="cambiar_pwd_cuenta"):
-            st.success("Contraseña actualizada ✅")
+        st.markdown("**Cambiar PIN**")
+        if formulario_pin(p, pedir_actual=True, clave="cambiar_pin"):
+            st.success("PIN actualizado ✅")
     boton_salir("salir_paciente")
 
 
@@ -4091,14 +4189,15 @@ def leer_importacion(archivo, pacientes: pd.DataFrame) -> dict:
             "registros": registros, "aguas": aguas, "omitidas": omitidas, "dudas": dudas}
 
 
-def contrasena_temporal() -> str:
+def acceso_nuevo(p: dict) -> dict:
+    """Lo que se guarda al dar acceso con el PIN temporal. Sin celular no hay acceso: se guarda un PIN imposible."""
     import secrets
 
-    return "".join(secrets.choice("abcdefghjkmnpqrstuvwxyz23456789") for _ in range(8))  # sin letras que se confunden
+    return {"contrasena": crear_hash(PIN_TEMPORAL if celular_de(p) else secrets.token_hex(16)), "cambiar_pwd": "SI"}
 
 
 def subir_importacion(plan: dict):
-    """Escribe pacientes y mediciones. Las contraseñas solo se guardan cifradas; aquí se muestran una vez."""
+    """Escribe pacientes, mediciones, menús y registros."""
     primera = {}
     for x in plan["mediciones"]:
         primera[x["quien"]] = min(primera.get(x["quien"], x["fecha"]), x["fecha"])
@@ -4107,19 +4206,19 @@ def subir_importacion(plan: dict):
     siguiente = int(siguiente_id(ids, "P")[1:])
     codigo_de, accesos, filas = {}, [], []
     for k, x in enumerate(plan["nuevos"]):
-        pid, pwd = f"P{siguiente + k:03d}", contrasena_temporal()
+        pid = f"P{siguiente + k:03d}"
         codigo_de[x["clave"]] = pid
-        accesos.append({"codigo": pid, "nombre": x["nombre"], "telefono": str(x["telefono"]), "contrasena": pwd})
+        accesos.append({"codigo": pid, "nombre": x["nombre"], "telefono": str(x["telefono"]), "id_paciente": pid})
         filas.append({
             "id_paciente": pid, "nombre": x["nombre"], "telefono": str(x["telefono"]), "correo": x["correo"],
-            "contrasena": crear_hash(pwd), "objetivo": x["objetivo"],
+            "objetivo": x["objetivo"],
             "fecha_alta": x["fecha_alta"] or primera.get(x["clave"], str(ahora_mx().date())), "activo": "SI",
             "meta_peso": x["meta_peso"], "fecha_nacimiento": x["fecha_nacimiento"], "estatura_m": x["estatura_m"],
-            "meta_agua": x["meta_agua"] or 2000, "cambiar_pwd": "SI", "acepto_aviso": "",
+            "meta_agua": x["meta_agua"] or 2000, "acepto_aviso": "", **acceso_nuevo(x),
         })
     if filas:
         agregar_filas("Pacientes", filas)
-    # Antes de seguir: si fallaran las mediciones, las contraseñas ya creadas no se pierden
+    # Antes de seguir: si fallaran las mediciones, la lista de accesos no se pierde
     st.session_state.importado = {"accesos": accesos, "mediciones": 0}
     for clave, hoja_n in (("mediciones", "Mediciones"), ("menus", "Menus"), ("registros", "Registro"), ("aguas", "Agua")):
         if not plan[clave]:
@@ -4153,8 +4252,8 @@ def resumen_importar(plan: dict) -> str:
 def mensaje_acceso(a: dict) -> str:
     liga = str(st.secrets.get("url_app", "https://sofiagauna-nutricion.streamlit.app/"))
     return (f"Hola {str(a['nombre']).split()[0].title()}, ya puedes ver tu menú y tu progreso en la app: {liga}\n"
-            f"Tu código: {a['codigo']}\nTu contraseña temporal: {a['contrasena']}\n"
-            "Al entrar te pedirá crear la tuya 🌿")
+            f"Tu usuario: {usuario_de(a)} (los últimos 4 dígitos de tu celular)\nTu PIN temporal: {PIN_TEMPORAL}\n"
+            "Al entrar te pedirá tu celular completo y crear tu propio PIN 🌿")
 
 
 def mostrar_importado():
@@ -4162,21 +4261,26 @@ def mostrar_importado():
     st.success(f"Listo: {hecho['resumen']}." if "resumen" in hecho else
                "Se crearon los pacientes, pero no se terminó de subir lo demás. Sube el mismo archivo otra vez: no se duplica nada.")
     if hecho["accesos"]:
-        st.warning("Descarga los accesos ahora: por seguridad, las contraseñas no se pueden volver a ver. "
-                   "Si se pierde alguna, usa Restablecer contraseña.")
+        st.caption("Su usuario son los últimos 4 dígitos de su celular y su PIN temporal es "
+                   f"**{PIN_TEMPORAL}**. Mándales su acceso para que creen el suyo.")
+        sin_cel = [a["nombre"] for a in hecho["accesos"] if not celular_de(a)]
+        if sin_cel:
+            st.warning("Sin celular de 10 dígitos no pueden entrar. Agrégalo en Editar paciente y luego toca "
+                       f"Restablecer PIN: {', '.join(sin_cel)}.")
         st.download_button(
-            "📥 Descargar códigos y contraseñas", excel_de({"Accesos": (
-                ["Código", "Nombre", "Teléfono", "Contraseña temporal", "Mensaje"],
-                [[a["codigo"], a["nombre"], a["telefono"], a["contrasena"], mensaje_acceso(a)] for a in hecho["accesos"]],
+            "📥 Descargar accesos", excel_de({"Accesos": (
+                ["Código", "Nombre", "Teléfono", "Usuario", "PIN temporal", "Mensaje"],
+                [[a["codigo"], a["nombre"], a["telefono"], usuario_de(a), PIN_TEMPORAL, mensaje_acceso(a)]
+                 for a in hecho["accesos"] if celular_de(a)],
             )}), file_name="accesos_pacientes.xlsx", key="bajar_accesos", type="primary",
             mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
         for a in hecho["accesos"]:
             c1, c2 = st.columns([3, 1], vertical_alignment="center")
-            c1.markdown(f"**{a['codigo']}** · {a['nombre']} · `{a['contrasena']}`")
-            enlace = link_whatsapp(a["telefono"], mensaje_acceso(a))
+            c1.markdown(f"**{a['codigo']}** · {a['nombre']} · " + (f"usuario `{usuario_de(a)}`" if celular_de(a) else "sin celular"))
+            enlace = link_whatsapp(a["telefono"], mensaje_acceso(a)) if celular_de(a) else None
             if enlace:
                 c2.link_button("💬 Enviar acceso", enlace, width="stretch")
-    if st.button("Terminé, ocultar contraseñas", key="cerrar_importado"):
+    if st.button("Terminé", key="cerrar_importado"):
         st.session_state.pop("importado")
         st.rerun()
 
@@ -4186,7 +4290,7 @@ def seccion_importar(pacientes: pd.DataFrame):
         mostrar_importado()
         return
     st.markdown("Crea de una vez a los pacientes que ya atiendes, con sus mediciones anteriores y su menú actual. "
-                "La app les genera su código y una contraseña temporal.")
+                f"Entran con los últimos 4 dígitos de su celular y el PIN temporal {PIN_TEMPORAL}.")
     st.download_button("📄 Descargar plantilla", plantilla_importar(), file_name="plantilla_pacientes.xlsx",
                        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", key="plantilla_importar")
     archivo = st.file_uploader("Sube aquí la plantilla llena", type=["xlsx"], key="archivo_importar")
@@ -4538,6 +4642,58 @@ def captura_menu(pid: str, nombre_pac: str, pacientes: pd.DataFrame):
             st.caption("Para el PDF instala: py -m pip install reportlab")
 
 
+ACCIONES_PAC = ["📋 Lista", "➕ Dar de alta", "✏️ Editar", "📥 Subir Excel", "📝 Notas"]
+POR_PAGINA = 15
+
+
+def editar_desde_lista(pid: str):
+    st.session_state["accion_pac"], st.session_state["pac_editar"] = "✏️ Editar", pid
+
+
+def lista_pacientes(pacientes: pd.DataFrame):
+    """Un renglón por paciente, con buscador y su botón de Editar."""
+    if pacientes.empty:
+        vacio("👥", "Aún no hay pacientes. Toca ➕ Dar de alta.")
+        return
+    buscar = ""
+    if len(pacientes) > 6:
+        buscar = st.text_input("Buscar paciente", placeholder="🔎 Busca por nombre, celular o código",
+                               label_visibility="collapsed", key="buscar_pac")
+    palabras, digitos = normalizar_nombre(buscar).split(), re.sub(r"\D", "", buscar)
+    hallados = []
+    for _, x in pacientes.iterrows():
+        nombre = normalizar_nombre(x["nombre"])
+        if (all(w in nombre for w in palabras) or x["id_paciente"] == buscar.strip().upper()
+                or (len(digitos) >= 3 and digitos in celular_de(x))):
+            hallados.append((nombre, x))
+    hallados.sort(key=lambda h: h[0])
+    st.caption(plural(len(hallados), "paciente", "pacientes") + (" con esa búsqueda" if buscar.strip() else ""))
+    cuantos = POR_PAGINA if buscar.strip() else st.session_state.get("ver_pac", POR_PAGINA)
+    for _, x in hallados[:cuantos]:
+        pid, med_p = x["id_paciente"], mediciones_de(x["id_paciente"])
+        desde = med_p["fecha"].min() if not med_p.empty else pd.to_datetime(fecha_iso(x.get("fecha_alta", "")), errors="coerce")
+        if str(x["activo"]).strip().upper() != "SI":
+            acceso = '<b class="no">Acceso desactivado</b>'
+        elif not celular_de(x):
+            acceso = '<b class="no">Falta su celular</b>'
+        else:
+            acceso = f"Usuario <b>{usuario_de(x)}</b>"
+        datos = [acceso, html.escape(str(x.get("objetivo", "") or "").strip().capitalize()),
+                 plural(len(med_p), "medición", "mediciones") if len(med_p) else "",
+                 f"Desde {desde:%d/%m/%Y}" if not pd.isna(desde) else ""]
+        with st.container(key=f"filapac_{pid}"):
+            a, b = st.columns([6, 1], vertical_alignment="center")
+            a.html(f'<div class="fp-nom">{html.escape(str(x["nombre"]))} <span>{pid}</span></div>'
+                   f'<div class="fp-dat">{" · ".join(d for d in datos if d)}</div>')
+            b.button("Editar", key=f"edpac_{pid}", on_click=editar_desde_lista, args=(pid,), width="stretch")
+    if len(hallados) > cuantos:
+        if buscar.strip():
+            st.caption("Hay más. Escribe más letras para encontrarlo.")
+        elif st.button(f"Ver más ({len(hallados) - cuantos})", key="ver_mas_pac", width="stretch"):
+            st.session_state["ver_pac"] = cuantos + POR_PAGINA
+            st.rerun()
+
+
 def panel_nutriologa():
     col_titulo, col_act, col_salir = st.columns([7, 1, 1], vertical_alignment="center")
     with col_titulo:
@@ -4677,24 +4833,22 @@ def panel_nutriologa():
         aviso = st.session_state.pop("aviso_panel", None)
         if aviso:
             st.success(aviso)
-        st.subheader("Mis pacientes")
-        if not pacientes.empty:
-            filas_p = []
-            for _, x in pacientes.iterrows():
-                med_p = mediciones_de(x["id_paciente"])
-                desde = med_p["fecha"].min() if not med_p.empty else pd.to_datetime(fecha_iso(x.get("fecha_alta", "")), errors="coerce")
-                filas_p.append([
-                    x["id_paciente"], x["nombre"], x.get("telefono", "") or "—", x.get("objetivo", "") or "—",
-                    f"{desde:%d/%m/%Y}" if not pd.isna(desde) else "—", len(med_p),
-                    "Sí" if str(x["activo"]).strip().upper() == "SI" else "No",
-                ])
-            st.html(tabla_html(["Código", "Nombre", "Teléfono", "Objetivo", "Desde", "Mediciones", "Con acceso"], filas_p))
+        # Las acciones van arriba: con muchos pacientes, abajo de la lista quedarían muy lejos
+        ir = st.session_state.pop("ir_accion_pac", None)
+        if ir or st.session_state.get("accion_pac") not in ACCIONES_PAC:
+            st.session_state["accion_pac"] = ir or ACCIONES_PAC[0]
+        accion = st.segmented_control("Pacientes", ACCIONES_PAC, key="accion_pac", label_visibility="collapsed") or ACCIONES_PAC[0]
 
-        with st.expander("📥 Subir pacientes con su historial (Excel)", expanded="importado" in st.session_state):
+        if accion == "📋 Lista":
+            lista_pacientes(pacientes)
+
+        if accion == "📥 Subir Excel":
+            st.subheader("Subir pacientes con su historial")
             seccion_importar(pacientes)
 
-        with st.expander("➕ Dar de alta paciente"):
-            with st.form("alta", clear_on_submit=True):
+        if accion == "➕ Dar de alta":
+            st.subheader("Dar de alta paciente")
+            with st.form(f"alta_{st.session_state.get('n_alta', 0)}"):  # al guardar cambia, para que quede en blanco
                 nombre = st.text_input("Nombre completo")
                 c1, c2 = st.columns(2)
                 telefono = c1.text_input("Teléfono (10 dígitos)")
@@ -4709,11 +4863,11 @@ def panel_nutriologa():
                 )
                 estatura = c6.number_input("Estatura (m)", min_value=0.0, max_value=2.5, step=0.01, value=None)
                 meta_agua = c7.number_input("Agua al día (ml)", min_value=250, max_value=8000, step=250, value=2000)
-                pwd = st.text_input("Contraseña temporal", type="password")
+                st.caption(f"Entrará con los últimos 4 dígitos de su celular y el PIN temporal **{PIN_TEMPORAL}**.")
                 guardar = st.form_submit_button("Guardar paciente", type="primary")
             if guardar:
-                if not nombre.strip() or len(pwd) < 6:
-                    st.error("Escribe el nombre y una contraseña de al menos 6 caracteres.")
+                if not nombre.strip() or not celular_de({"telefono": telefono}):
+                    st.error("Escribe el nombre y el celular a 10 dígitos.")
                 else:
                     ids = pacientes["id_paciente"] if not pacientes.empty else pd.Series(dtype=str)
                     nuevo = siguiente_id(ids, "P")
@@ -4722,7 +4876,6 @@ def panel_nutriologa():
                         "nombre": nombre.strip(),
                         "telefono": telefono.strip(),
                         "correo": correo.strip(),
-                        "contrasena": crear_hash(pwd),
                         "objetivo": objetivo.strip(),
                         "fecha_alta": str(ahora_mx().date()),
                         "activo": "SI",
@@ -4730,20 +4883,22 @@ def panel_nutriologa():
                         "fecha_nacimiento": str(nacimiento) if nacimiento else "",
                         "estatura_m": estatura if estatura else "",
                         "meta_agua": meta_agua,
-                        "cambiar_pwd": "SI",
                         "acepto_aviso": "",
+                        **acceso_nuevo({"telefono": telefono}),
                     }])
+                    alta = {"id_paciente": nuevo, "nombre": nombre.strip(), "telefono": telefono}
+                    enlace = link_whatsapp(telefono, mensaje_acceso(alta))
                     st.session_state.aviso_panel = (
-                        f"Paciente en la app: **{nombre.strip()}**. Compártele su código **{nuevo}** y su "
-                        "contraseña temporal; al entrar se le pedirá crear la suya. "
-                        "Ya está en el selector de Mediciones y Menús."
-                    )
+                        f"**{nombre.strip()}** ya está en la app. Usuario: **{usuario_de(alta)}** · PIN temporal: **{PIN_TEMPORAL}**"
+                        + (f"  \n[💬 Enviarle su acceso por WhatsApp]({enlace})" if enlace else ""))
+                    st.session_state["ir_accion_pac"] = "📋 Lista"
+                    st.session_state["n_alta"] = st.session_state.get("n_alta", 0) + 1
                     # Dejarla seleccionada en las demás pestañas
                     for clave in ("pac_med", "pac_menu", "pac_editar", "pac_notas"):
                         st.session_state[clave] = nuevo
                     st.rerun()
 
-        with st.expander("✏️ Editar paciente"):
+        if accion == "✏️ Editar":
             pid = elegir_paciente(pacientes, "pac_editar")
             if pid:
                 idx = pacientes.index[pacientes["id_paciente"] == pid][0]
@@ -4771,7 +4926,9 @@ def panel_nutriologa():
                         value=min(max(meta_agua_de(fila_p), 250), 8000),
                     )
                     guardar_datos = st.form_submit_button("Guardar datos", type="primary")
-                if guardar_datos:
+                if guardar_datos and tel_n.strip() != str(fila_p.get("telefono", "")).strip() and not celular_de({"telefono": tel_n}):
+                    st.error("El celular debe tener 10 dígitos: con los últimos 4 entra a la app.")
+                elif guardar_datos:
                     nuevos = {
                         "telefono": tel_n.strip(),
                         "objetivo": obj_n.strip(),
@@ -4781,19 +4938,26 @@ def panel_nutriologa():
                         "meta_agua": agua_n,
                     }
                     cambios = {c: v for c, v in nuevos.items() if str(v) != str(fila_p.get(c, ""))}
+                    if not celular_de(fila_p) and celular_de(nuevos):  # apenas va a poder entrar
+                        cambios.update(acceso_nuevo(nuevos))
                     if cambios:
                         bd.actualizar_celdas("Pacientes", idx, cambios)
                     st.toast("Datos guardados ✅")
                     st.rerun()
 
-                c1, c2 = st.columns(2)
-                nueva = c2.text_input("Contraseña temporal nueva", type="password", key=f"pwd_{pid}")
-                if c2.button("Restablecer contraseña", key=f"gpwd_{pid}"):
-                    if len(nueva) < 6:
-                        st.error("Mínimo 6 caracteres.")
-                    else:
-                        bd.actualizar_celdas("Pacientes", idx, {"contrasena": crear_hash(nueva), "cambiar_pwd": "SI"})
-                        st.success("Listo. Al entrar se le pedirá crear una nueva.")
+                if celular_de(fila_p):
+                    st.markdown(f"**Acceso a la app** · Usuario: **{usuario_de(fila_p)}**")
+                    c1, c2 = st.columns(2)
+                    if c1.button(f"Restablecer PIN a {PIN_TEMPORAL}", key=f"gpwd_{pid}", width="stretch"):
+                        bd.actualizar_celdas("Pacientes", idx, acceso_nuevo(fila_p))
+                        for cuenta in (pid, f"confirmar {pid}"):
+                            anotar_intento(cuenta, True)  # si estaba bloqueado, ya puede entrar
+                        st.success(f"Listo. Entra con {usuario_de(fila_p)} y {PIN_TEMPORAL}, y ahí crea su PIN.")
+                    enlace = link_whatsapp(fila_p.get("telefono", ""), mensaje_acceso(fila_p))
+                    if enlace:
+                        c2.link_button("💬 Enviar acceso", enlace, width="stretch")
+                else:
+                    st.warning("No tiene un celular de 10 dígitos, así que no puede entrar a la app. Agrégalo arriba y guarda.")
                 activa = str(pacientes.loc[idx, "activo"]).upper() == "SI"
                 if st.button("Desactivar acceso" if activa else "Activar acceso", key=f"act_{pid}"):
                     actualizar_celda("Pacientes", idx, "activo", "NO" if activa else "SI")
@@ -4835,10 +4999,11 @@ def panel_nutriologa():
                             for clave in ("pac_med", "pac_menu", "pac_editar", "pac_notas"):
                                 st.session_state.pop(clave, None)
                             st.session_state.aviso_panel = f"Se eliminó a **{nombre_p}** ({pid}) y sus datos."
+                            st.session_state["ir_accion_pac"] = "📋 Lista"
                             st.rerun()
 
-        with st.expander("📝 Notas privadas"):
-            st.caption("Solo tú las ves.")
+        if accion == "📝 Notas":
+            st.caption("Notas privadas: solo tú las ves.")
             pid = elegir_paciente(pacientes, "pac_notas")
             if pid:
                 with st.form(f"nota_{pid}", clear_on_submit=True):
@@ -4983,10 +5148,10 @@ if st.session_state.get("admin"):
     panel_nutriologa()
 elif "paciente" in st.session_state:
     paciente = st.session_state.paciente
-    if not str(paciente.get("acepto_aviso", "")).strip():
+    if str(paciente.get("cambiar_pwd", "")).strip().upper() == "SI":  # primero se confirma quién es
+        pantalla_primer_pin()
+    elif not str(paciente.get("acepto_aviso", "")).strip():
         pantalla_aviso()
-    elif str(paciente.get("cambiar_pwd", "")).strip().upper() == "SI":
-        pantalla_primera_contrasena()
     else:
         if bd.fallo(paciente["id_paciente"]):
             st.toast("No se guardó tu último cambio. Revisa tu conexión y vuelve a marcarlo.", icon="⚠️")
