@@ -4694,6 +4694,84 @@ def lista_pacientes(pacientes: pd.DataFrame):
             st.rerun()
 
 
+def borrar_medicion(pid: str, m: pd.Series) -> int:
+    """Borra solo ese renglón. Si se guardó dos veces igual, quita una y deja la otra."""
+    def criterio(t):
+        mask = _igual(t["id_paciente"], pid) & (t["fecha"].apply(fecha_iso) == f"{m['fecha']:%Y-%m-%d}")
+        for c in METRICAS.values():
+            if c in t.columns:
+                v = a_numero(t[c])
+                mask &= v.isna() if pd.isna(m[c]) else (v - m[c]).abs() < 0.001
+        if "notas" in t.columns:
+            mask &= t["notas"].astype(str).str.strip() == str(m.get("notas", "")).strip()
+        return mask & (mask.cumsum() == 1)
+    return bd.borrar_si("Mediciones", criterio)
+
+
+def corregir_medicion(pid: str, med: pd.DataFrame):
+    """Para cuando se capturó algo mal: corregir un dato o borrar la consulta completa."""
+    with st.expander("✏️ Corregir o borrar una consulta"):
+        med = med.iloc[::-1]
+        firmas = {"|".join([f"{f['fecha']:%Y-%m-%d}", *(str(f[c]) for c in METRICAS.values()), str(i)]): i for i, f in med.iterrows()}
+
+        def nombre(firma):
+            f = med.loc[firmas[firma]]
+            return f"{f['fecha']:%d/%m/%Y}" + (f" · {f['peso_kg']:g} kg" if not pd.isna(f["peso_kg"]) else "")
+
+        if st.session_state.get(f"cual_med_{pid}") not in firmas:  # la que estaba elegida se corrigió o se borró
+            st.session_state.pop(f"cual_med_{pid}", None)
+        firma = st.selectbox("¿Cuál consulta?", list(firmas), format_func=nombre, key=f"cual_med_{pid}")
+        m = med.loc[firmas[firma]]
+        k = f"{pid}_{firma}"
+        campos = [("Peso (kg)", "peso_kg"), ("Grasa (%)", "grasa_pct"), ("Músculo (%)", "musculo_pct"),
+                  ("Circunferencia abdominal (cm)", "cintura_cm"), ("Cadera (cm)", "cadera_cm")]
+        with st.form(f"form_med_{k}"):
+            fecha = st.date_input("Fecha", value=m["fecha"].date(), format="DD/MM/YYYY", key=f"mfecha_{k}")
+            cols = [*st.columns(3), *st.columns(2)]
+            nuevos = {c: col.number_input(t, min_value=0.0, step=0.1, value=None if pd.isna(m[c]) else float(m[c]), key=f"m_{c}_{k}")
+                      for col, (t, c) in zip(cols, campos)}
+            notas = st.text_area("Notas que ve el paciente", value=str(m.get("notas", "") or ""), key=f"mnotas_{k}")
+            guardar = st.form_submit_button("Guardar cambios", type="primary")
+        if guardar and not nuevos["peso_kg"]:
+            st.error("Al menos deja el peso. Si la consulta está mal completa, bórrala abajo.")
+        elif guardar:
+            cambios = {c: "" if v is None else v for c, v in nuevos.items()
+                       if (v is None) != bool(pd.isna(m[c])) or (v is not None and abs(v - m[c]) > 0.0001)}
+            if fecha != m["fecha"].date():
+                cambios["fecha"] = str(fecha)
+            if notas.strip() != str(m.get("notas", "") or "").strip():
+                cambios["notas"] = notas.strip()
+            try:
+                if cambios:
+                    bd.actualizar_celdas("Mediciones", int(firmas[firma]), cambios)
+            except Exception:
+                invalidar("Mediciones")
+                st.error("No se pudo guardar. Espera un momento e inténtalo otra vez.")
+            else:
+                st.toast("Consulta corregida ✅" if cambios else "No cambiaste nada")
+                st.rerun()
+
+        # La casilla y el botón van en un formulario: llegan juntos y basta un clic
+        with st.form(f"form_bmed_{k}"):
+            seguro = st.checkbox(f"Sí, borrar la consulta del {nombre(firma)}", key=f"bmed_{k}")
+            borrar = st.form_submit_button("🗑️ Borrar consulta")
+        if borrar and not seguro:
+            st.warning("Para borrarla, marca primero la casilla.")
+        elif borrar:
+            try:
+                cuantas = borrar_medicion(pid, m)
+            except Exception:
+                invalidar("Mediciones")
+                st.error("No se pudo borrar. Espera un momento e inténtalo otra vez.")
+            else:
+                if cuantas:
+                    st.toast("Consulta borrada")
+                else:
+                    invalidar("Mediciones")
+                    st.toast("Esa consulta ya había cambiado. Revisa la lista.")
+                st.rerun()
+
+
 def panel_nutriologa():
     col_titulo, col_act, col_salir = st.columns([7, 1, 1], vertical_alignment="center")
     with col_titulo:
@@ -5082,6 +5160,7 @@ def panel_nutriologa():
 
             med = mediciones_de(pid)
             if not med.empty:
+                corregir_medicion(pid, med)
                 fila_p = pacientes[pacientes["id_paciente"] == pid].iloc[0]
                 meta = numero(fila_p.get("meta_peso", ""))
                 peso_u = med["peso_kg"].dropna()
