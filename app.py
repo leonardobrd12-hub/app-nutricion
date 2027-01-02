@@ -497,6 +497,10 @@ input:-webkit-autofill, input:-webkit-autofill:hover, input:-webkit-autofill:foc
 .lista table { border-collapse:collapse; width:100%; font-size:.95rem; color:#1D3327; }
 .lista th { text-align:left; background:#DDEFD8; color:#1F5B3A; font-weight:600; padding:10px 14px; white-space:nowrap; }
 .lista td { padding:10px 14px; border-top:1px solid #E8EFE8; }
+/* Al salir el teclado del celular se alcanza a ver el fondo de la página */
+html, body { background:#FFFFFF !important; }
+/* "Press Enter to submit form" y el símbolo de liga junto a los títulos: salen en inglés o no sirven aquí */
+[data-testid="InputInstructions"], [data-testid="stHeaderActionElements"] { display:none !important; }
 /* Lista de pacientes */
 [class*="st-key-filapac_"] { border:1px solid #DCE9DA; border-radius:18px; padding:10px 12px 10px 18px; background:#FFFFFF; }
 [class*="st-key-filapac_"] [data-testid="stHorizontalBlock"] { flex-wrap:nowrap !important; gap:10px; }
@@ -1863,9 +1867,16 @@ def lista_super(m: pd.DataFrame) -> tuple[dict, bool]:
                     if not linea or es_titulo(linea):
                         continue
                     opciones = bool(re.search(r"\s/\s", plano))
+                    if opciones:  # "1 porción de fruta: 1 manzana / 1 piña": el encabezado no es algo que comprar
+                        plano = re.sub(r"^[^:/+]{3,40}:\s", "", plano)
                     if re.search(r"\blibre\b", plano):  # "guiso libre (huevo, pollo…)": son ejemplos
                         plano = re.sub(r"\([^)]*\)?", " ", plano)
-                    for parte in re.split(r"\s\+\s|\s/\s|[;,()]|\.\s", plano):
+                    # "yogur + 1 manzana / 6 fresas": el yogur va siempre; lo que se elige es la fruta
+                    seguro, mas, _ = re.split(r"\s/\s", plano)[0].rpartition(" + ") if opciones else (plano, "", "")
+                    resto_linea = plano[len(seguro) + len(mas):] if opciones else ""
+                    trozos = [(t, opcion) for texto, opcion in ((seguro, False), (resto_linea, True))
+                              for t in re.split(r"\s\+\s|\s/\s|[;,()]|\.\s", texto)]
+                    for parte, opcion in trozos:
                         parte = parte.strip(" .:-")
                         if len(parte) < 3 or _INDICACION.search(parte):
                             continue
@@ -1884,23 +1895,25 @@ def lista_super(m: pd.DataFrame) -> tuple[dict, bool]:
                             if 3 <= len(nombre) and len(nombre.split()) <= 4 and re.search("[a-z]", nombre):
                                 hallados = [(0, "Otros", nombre[0].upper() + nombre[1:])]
                         for k, (_, sec, nom) in enumerate(sorted(hallados)):
-                            item = todo.setdefault(nom, {"seccion": sec, "dias": set(), "fijo": False, "sumas": {}})
-                            item["dias"].add(dia)
-                            if opciones:
+                            item = todo.setdefault(nom, {"seccion": sec, "dias": set(), "elegir": set(), "sumas": {}})
+                            item["elegir" if opcion else "dias"].add(dia)
+                            if opcion:
                                 continue
-                            item["fijo"] = True
                             if q and k == 0:  # la cantidad es del primer ingrediente del pedazo
                                 u = next((x for x, p in _UNIDADES.items() if re.fullmatch(p, q["u"] or "")), "")
                                 item["sumas"][u] = item["sumas"].get(u, 0) + _a_cantidad(q["n"])
     listas = {}
     for nom, it in todo.items():
-        dias = "todos los días" if len(it["dias"]) == 7 else plural(len(it["dias"]), "día", "días")
-        if it["fijo"]:
-            detalle = " + ".join([_cantidad_texto(u, n) for u, n in it["sumas"].items()] + [dias])
-            detalle = detalle.replace(f" + {dias}", f" · {dias}")
+        fijo, extra = bool(it["dias"]), len(it["elegir"] - it["dias"])
+        if fijo:
+            dias = "todos los días" if len(it["dias"]) == 7 else plural(len(it["dias"]), "día", "días")
+            detalle = " + ".join(_cantidad_texto(u, n) for u, n in it["sumas"].items())
+            detalle = (f"{detalle} · " if detalle else "") + dias
+            if extra:  # también es una opción en otras colaciones
+                detalle += f", y a elegir {plural(extra, 'día', 'días')} más"
         else:
             detalle = "a elegir en tus colaciones o comidas"
-        listas.setdefault(it["seccion"], []).append({"nombre": nom, "detalle": detalle, "fijo": it["fijo"]})
+        listas.setdefault(it["seccion"], []).append({"nombre": nom, "detalle": detalle, "fijo": fijo})
     return ({sec: sorted(listas[sec], key=lambda x: (not x["fijo"], sin_acentos(x["nombre"])))
              for sec in SECCIONES_SUPER if sec in listas}, libres)
 
@@ -2662,7 +2675,7 @@ def tarjeta_png(d: dict, paleta: str, resultados: tuple, disponibles: tuple = No
             cx += 2 * r + 30
 
     # --- Pie
-    pie = "Mi Nutrición · " + MARCA_NOMBRE
+    pie = MARCA_NOMBRE + " · Nutrióloga"
     fp = sans(28)
     dib.text(((ancho - dib.textlength(pie, font=fp)) / 2, 1846), pie, font=fp, fill=suave)
 
@@ -2749,7 +2762,7 @@ def aviso_instalar(p: dict):
         return
     pasos = "".join(f"<li>{x}</li>" for x in PASOS_INSTALAR[tipo])
     st.html(
-        '<div class="instalar"><div class="i-tit">📲 Guarda Mi Nutrición en tu celular</div>'
+        '<div class="instalar"><div class="i-tit">📲 Guarda la app en tu celular</div>'
         '<div class="i-sub">Así la abres con un toque, como cualquier app.</div>'
         f"<ol>{pasos}</ol></div>"
     )
@@ -3120,11 +3133,11 @@ def ponte_al_dia(pid: str, ahora: datetime):
     with st.container(key="ponte_al_dia"):
         st.html(f'<div class="cuadro-n">¿Seguiste tu plan {cual}?</div><div class="cuadro-t">{nota}</div>')
         st.button("Sí, lo seguí", key=f"dia_si_{f}", type="primary", width="stretch", on_click=anotar_dias, args=(pid, [(dia, comidas)]))
-        izq, der = st.columns(2)
-        parcial = izq.toggle("Solo una parte", key=f"dia_parte_{f}")
+        faltan = [x for x in comidas if x not in hechas]
+        izq, der = st.columns(2) if len(faltan) > 1 else (None, st.container())  # con una sola comida no hay "una parte"
+        parcial = izq is not None and izq.toggle("Solo una parte", key=f"dia_parte_{f}")
         der.button("Ese día no", key=f"dia_no_{f}", width="stretch", on_click=dia_no_seguido, args=(pid, dia))
         if parcial:
-            faltan = [x for x in comidas if x not in hechas]
             clave = f"dia_comidas_{f}"
             st.pills("¿Qué otras comidas hiciste?" if hechas else "¿Qué comidas hiciste?", faltan, selection_mode="multi", key=clave)
             st.button("Guardar esas comidas", key=f"dia_guardar_{f}", width="stretch", on_click=guardar_parcial, args=(pid, dia, clave))
@@ -3151,12 +3164,14 @@ def pac_inicio(p: dict, pid: str, ahora: datetime):
     if not comidas:
         titular = f"Hola, {nombre}"
     elif not hechas:
-        titular = f"{nombre}, empecemos el día"
+        titular = f"{nombre}, " + ("empecemos el día" if ahora.hour < 12 else "¿cómo vas hoy?" if ahora.hour < 19 else "¿cómo te fue hoy?")
     elif len(hechas) < len(comidas):
         titular = f"{nombre}, ya llevas {len(hechas)} de tus {len(comidas)} comidas"
     else:
         titular = f"{nombre}, ¡completaste tu menú de hoy!"
     objetivo = str(p.get("objetivo", "")).strip()
+    if objetivo.isupper():
+        objetivo = objetivo.capitalize()
     st.html(f'<div class="titular">{titular}</div>'
             + (f'<div class="suave">Tu objetivo: {html.escape(objetivo)}</div>' if objetivo else ""))
     aviso_instalar(p)

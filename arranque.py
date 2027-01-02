@@ -42,6 +42,9 @@ def main():
         sys.executable, "-m", "streamlit", "run", "app.py",
         "--server.port", os.environ.get("PORT", "8501"), "--server.address", "0.0.0.0", "--server.headless", "true",
         "--server.fileWatcherType", "none", "--server.maxUploadSize", "30", "--browser.gatherUsageStats", "false",
+        # Colores de la app para casillas, interruptores y fondo
+        "--theme.base", "light", "--theme.primaryColor", "#1F6B3E", "--theme.backgroundColor", "#FFFFFF",
+        "--theme.secondaryBackgroundColor", "#F4F9F1", "--theme.textColor", "#1D3327",
     ])
 
 
