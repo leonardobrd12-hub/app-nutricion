@@ -546,6 +546,7 @@ HOJAS_NUEVAS = {
     "Registro": ["id_paciente", "fecha", "comida", "kcal", "despues"],  # despues: SI = lo anotó otro día
     "Respuestas": ["id_paciente", "fecha", "respuesta"],  # días por los que ya contestó "Ponte al día"
     "Agua": ["id_paciente", "fecha", "vasos", "ml"],
+    "Respaldos": ["fecha", "pacientes"],  # cuándo se descargó cada copia
     "Pagos": ["id_pago", "id_paciente", "fecha", "monto", "metodo", "concepto", "id_cita"],
 }
 
@@ -3970,7 +3971,10 @@ def excel_de(hojas: dict) -> bytes:
         ws = wb.create_sheet(nombre)
         ws.append(encabezados)
         for f in filas:
-            ws.append(f)
+            ws.append([re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f]", "", x) if isinstance(x, str) else x for x in f])
+            for c in ws[ws.max_row]:
+                if c.data_type == "f":  # un texto que empieza con "=" es texto, no una fórmula
+                    c.data_type = "s"
         for n, c in enumerate(ws[1], start=1):
             c.font = Font(bold=True, color="FFFFFF")
             c.fill = PatternFill("solid", fgColor="1F6B3E")
@@ -4346,6 +4350,52 @@ def pct(hechas: int, plan: int) -> int:
     return min(100, round(hechas / plan * 100)) if plan else 0
 
 
+HOJAS_RESPALDO = ["Pacientes", "Mediciones", "Menus", "Registro", "Agua", "Respuestas", "Citas", "Pagos",
+                  "NotasPrivadas", "Horarios", "Bloqueos"]
+DIAS_RESPALDO = 7  # cada cuántos días se le recuerda
+
+
+def archivo_respaldo() -> bytes:
+    """Todo lo guardado, en un Excel con una hoja por cada pestaña. Los PIN no van, ni cifrados: se podrían adivinar."""
+    bd._en_fila(bd._cargar, HOJAS_RESPALDO)  # lo más reciente, en una sola lectura
+    hojas = {}
+    for n in HOJAS_RESPALDO:
+        t = leer(n).drop(columns="contrasena", errors="ignore")
+        if len(t.columns):
+            hojas[n] = (list(t.columns), [["" if pd.isna(v) else v for v in f] for f in t.astype(object).values.tolist()])
+    return excel_de(hojas)
+
+
+def ultimo_respaldo():
+    r = leer("Respaldos")
+    f = pd.to_datetime(r["fecha"], errors="coerce").dropna() if not r.empty else []
+    return f.max().date() if len(f) else None
+
+
+def anotar_respaldo(pacientes: int):
+    agregar_filas("Respaldos", [{"fecha": ahora_mx().strftime("%Y-%m-%d %H:%M"), "pacientes": pacientes}], espera=False, quien="panel")
+
+
+def cuadro_respaldo(ultimo, pacientes: int):
+    with st.container(border=True):
+        st.markdown("**💾 Respaldo de tus datos**  \n" + (
+            f"Última copia: {ultimo:%d/%m/%Y}." if ultimo else "Aún no has descargado ninguna copia."))
+        if st.button("Preparar respaldo", key="preparar_respaldo", width="stretch"):
+            try:
+                with st.spinner("Juntando todo…"):
+                    st.session_state["respaldo"] = (archivo_respaldo(), f"respaldo_sofia_gauna_{ahora_mx():%Y-%m-%d}.xlsx")
+            except Exception:
+                st.session_state.pop("respaldo", None)
+                st.error("No se pudo preparar. Revisa tu conexión e inténtalo otra vez.")
+        if "respaldo" in st.session_state:
+            datos, nombre = st.session_state["respaldo"]
+            st.download_button("📥 Descargar respaldo (Excel)", datos, file_name=nombre, key="bajar_respaldo", type="primary",
+                               width="stretch", on_click=anotar_respaldo, args=(pacientes,),
+                               mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+            st.caption("Lleva datos de salud y tus notas privadas: guárdalo solo donde tú entres. "
+                       "No incluye los PIN ni los archivos de menú que subiste.")
+
+
 def panel_inicio(pacientes: pd.DataFrame, nombres: dict, telefonos: dict):
     ahora = ahora_mx()
     citas = citas_todas()
@@ -4360,6 +4410,12 @@ def panel_inicio(pacientes: pd.DataFrame, nombres: dict, telefonos: dict):
         ingresos = pd.to_numeric(pagos.loc[este_mes, "monto"], errors="coerce").fillna(0).sum()
     st.html(minis_html([("Citas hoy", len(hoy)), ("Pacientes activos", len(activas)),
                         ("Ingresos del mes", f"${ingresos:,.0f}")]))
+
+    ultimo = ultimo_respaldo()
+    # Cuando ya toca, sale arriba; si no, hasta abajo. Mientras lo descarga no cambia de lugar
+    arriba = not pacientes.empty and (ultimo is None or (ahora.date() - ultimo).days >= DIAS_RESPALDO or "respaldo" in st.session_state)
+    if arriba:
+        cuadro_respaldo(ultimo, len(pacientes))
 
     izq, der = st.columns(2, gap="large")
     with izq:
@@ -4406,6 +4462,8 @@ def panel_inicio(pacientes: pd.DataFrame, nombres: dict, telefonos: dict):
             st.html(f'<div class="caja"><div class="fila-n"><b>{html.escape(str(nombres.get(pid_c, pid_c)))}</b>'
                     f'<b>{pct(hechas, plan)}%</b></div>{barra_html(hechas, plan)}'
                     f'<div class="suave">{hechas} de {plan} comidas</div></div>')
+    if not arriba:
+        cuadro_respaldo(ultimo, len(pacientes))
 
 
 # ================================================================ Panel general
@@ -5221,7 +5279,7 @@ def panel_nutriologa():
 # ================================================================ Arranque
 _info, _libro = _credenciales_info()
 bd.configurar(lambda: Credentials.from_service_account_info(_info, scopes=SCOPES), _libro,
-                 ["Pacientes", "Menus", "Registro", "Agua", "Mediciones", "Citas", "Horarios", "Bloqueos", "Pagos", "NotasPrivadas", "Respuestas"],
+                 ["Pacientes", "Menus", "Registro", "Agua", "Mediciones", "Citas", "Horarios", "Bloqueos", "Pagos", "NotasPrivadas", "Respuestas", "Respaldos"],
                  HOJAS_NUEVAS)
 if st.session_state.get("admin"):
     panel_nutriologa()
