@@ -9,15 +9,18 @@ Lectura y escritura del Google Sheet, pensada para que la app no se detenga a es
 Todo lo que habla con el Sheet pasa por una sola fila (_cola), una cosa a la vez y en orden.
 Aquí no hay Streamlit.
 """
+import base64
 import re
 import threading
 import time
+import uuid
 from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timezone
 
 import pandas as pd
 
-VERSION = 2  # app.py revisa este número para no quedarse con una versión vieja en memoria
+VERSION = 3  # app.py revisa este número para no quedarse con una versión vieja en memoria
 FRESCO = 120   # segundos: después de esto se actualiza por detrás
 MAXIMO = 900   # segundos: más viejo que esto, sí se espera a leerlo de nuevo
 
@@ -467,6 +470,11 @@ def borrar_en_varias(nombres: list, criterio) -> dict:
             quitar = {i for i, si in enumerate(criterio(tabla)) if bool(si)} if "id_paciente" in tabla.columns else set()
             cuantas[n], quedan[n] = len(quitar), [f for i, f in enumerate(valores) if i - 1 not in quitar]
             pedidos += _pedidos_borrar(_pestanas[n].id, sorted(quitar))
+        if ARCHIVOS in _pestanas:  # también los archivos que le subieron
+            ids = _rango(f"'{ARCHIVOS}'!A2:A")
+            tabla = pd.DataFrame({"id_paciente": [f[0] if f else "" for f in ids]})
+            if len(tabla):
+                pedidos += _pedidos_borrar(_pestanas[ARCHIVOS].id, [i for i, si in enumerate(criterio(tabla)) if bool(si)])
         if pedidos:
             _reintentar(libro.batch_update, {"requests": pedidos})
         with _candado:
@@ -489,6 +497,98 @@ def fallo(quien) -> bool:
         _fallos[:] = [f for f in _fallos if f != quien]
         return True
     return False
+
+
+# ---------------------------------------------------------------- Archivos subidos desde la app
+# La cuenta de la app no puede crear archivos en Drive (Google no le da espacio), así que se guardan en la hoja
+# Archivos, en pedazos de texto: un renglón por pedazo. Esa hoja no se queda en memoria como las demás, porque pesa.
+ARCHIVOS = "Archivos"
+COLS_ARCHIVOS = ["id_paciente", "clave", "nombre", "subido", "parte", "total", "datos"]
+PEDAZO = 48000  # letras por celda (Google acepta 50,000)
+POR_VEZ = 30    # renglones por llamada
+
+
+def _rango(rango: str) -> list:
+    return _reintentar(_libro().values_batch_get, [rango])["valueRanges"][0].get("values", [])
+
+
+def _quitar_archivos(cual):
+    """Borra los renglones donde cual(id_paciente, clave) es verdadero."""
+    libro = _libro()
+    if ARCHIVOS not in _pestanas:
+        return
+    filas = [(list(f) + ["", ""])[:2] for f in _rango(f"'{ARCHIVOS}'!A2:B")]
+    pedidos = _pedidos_borrar(_pestanas[ARCHIVOS].id, [i for i, (pid, clave) in enumerate(filas) if cual(pid, clave)])
+    if pedidos:
+        _reintentar(libro.batch_update, {"requests": pedidos})
+
+
+def archivos() -> list:
+    """Los archivos completos, sin su contenido: [{id_paciente, clave, nombre, subido}]."""
+    def pedir():
+        _libro()
+        if ARCHIVOS not in _pestanas:
+            return []
+        juntos = {}
+        for f in _rango(f"'{ARCHIVOS}'!A2:F"):
+            if len(f) < 6 or not str(f[5]).isdigit():
+                continue
+            a = juntos.setdefault(f[1], {**dict(zip(COLS_ARCHIVOS[:4], f)), "total": int(f[5]), "partes": set()})
+            a["partes"].add(str(f[4]))
+        return [{k: a[k] for k in COLS_ARCHIVOS[:4]} for a in juntos.values() if len(a["partes"]) == a["total"]]
+    return _en_fila(pedir)
+
+
+def guardar_archivo(pid: str, nombre: str, datos: bytes):
+    """Guarda el archivo y quita los anteriores de esa persona. Si algo falla, se queda el que ya tenía."""
+    texto, clave = base64.b64encode(datos).decode(), uuid.uuid4().hex[:12]
+    subido = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")  # igual que las fechas de Drive
+    pedazos = [texto[i:i + PEDAZO] for i in range(0, len(texto), PEDAZO)]
+    filas = [[pid, clave, nombre, subido, str(i), str(len(pedazos)), t] for i, t in enumerate(pedazos)]
+
+    def todo():
+        libro = _libro()
+        if ARCHIVOS not in _pestanas:
+            _ver_pestanas()
+        if ARCHIVOS not in _pestanas:
+            ws = _reintentar(libro.add_worksheet, title=ARCHIVOS, rows=50, cols=len(COLS_ARCHIVOS))
+            _reintentar(ws.append_row, COLS_ARCHIVOS)
+            _pestanas[ARCHIVOS] = ws
+        try:
+            for i in range(0, len(filas), POR_VEZ):
+                _reintentar(_pestanas[ARCHIVOS].append_rows, filas[i:i + POR_VEZ], value_input_option="RAW")
+        except Exception:
+            try:
+                _quitar_archivos(lambda p, c: c == clave)
+            except Exception:
+                pass  # quedó incompleto: archivos() no lo toma en cuenta
+            raise
+        try:
+            _quitar_archivos(lambda p, c: p == pid and c != clave)
+        except Exception:
+            pass  # el anterior se queda guardado, pero se muestra el más reciente
+    _en_fila(todo)
+
+
+def leer_archivo(clave: str) -> bytes:
+    def pedir():
+        filas = [(list(f) + [""] * 5)[:5] for f in _rango(f"'{ARCHIVOS}'!B2:F")]
+        renglones = [i + 2 for i, f in enumerate(filas) if f[0] == clave]
+        if not renglones:
+            raise KeyError("Ese archivo ya no existe")
+        total, partes = int(filas[renglones[0] - 2][4]), {}
+        for i in range(0, len(renglones), POR_VEZ):
+            grupo = renglones[i:i + POR_VEZ]
+            leidas = _rango(f"'{ARCHIVOS}'!B{grupo[0]}:G{grupo[-1]}")
+            partes.update({int(f[3]): f[5] for f in leidas if len(f) == 6 and f[0] == clave})
+        if len(partes) != total:
+            raise ValueError("El archivo está incompleto")
+        return base64.b64decode("".join(partes[i] for i in range(total)))
+    return _en_fila(pedir)
+
+
+def borrar_archivo(clave: str):
+    _en_fila(_quitar_archivos, lambda p, c: c == clave)
 
 
 # ---------------------------------------------------------------- Otras consultas (Drive)

@@ -16,7 +16,7 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont, ImageOps
 
-VERSION = 9  # app.py revisa este número para no quedarse con una versión vieja en memoria
+VERSION = 10  # app.py revisa este número para no quedarse con una versión vieja en memoria
 ANCHO, ALTO = 1080, 1920
 VERDE, CREMA, MENTA = "#2F4A34", "#F7F5EF", "#CFE6D5"
 SUAVE, GRIS, LINEA = "#4F6B57", "#6B7A70", "#5E8B6C"
@@ -24,6 +24,7 @@ GRAFITO, BLANCO, ACERO, NARANJA = "#171B1E", "#FFFFFF", "#A9B2B8", "#F28C28"  # 
 MARINO, HIELO, ROJO = "#0F2238", "#8CCBF2", "#F0524F"  # diseños Marcador y Dorsal
 ZONA_DORSAL, ZONA_DORSAL_CORTA = (70, 250, 940, 1060), (70, 250, 940, 900)
 MARCA = "Sofía Gauna"
+INSTAGRAM = "@sofy.nutriologa"  # sale debajo del nombre en todas las tarjetas
 
 # Frase según los días cumplidos del mes: (desde cuántos días, frase). Puedes cambiar números y frases.
 FRASES = [(0, "Empezando"), (3, "En marcha"), (8, "Constante"), (15, "Imparable"), (22, "Ejemplar")]
@@ -111,17 +112,17 @@ def _hoja(d, x, y, alto, color):
 
 
 def _marca(d, x, y, tam, color, derecha=False):
-    """Hoja, nombre y NUTRIÓLOGA; y es la línea base del nombre."""
-    f, f2 = _titular(tam), _sans(round(tam * 0.42), "Medium")
+    """Hoja, nombre y usuario de Instagram; y es la línea base del nombre."""
+    f = _titular(tam)
+    largo = d.textlength(MARCA, font=f)
+    f2 = _ajustar(d, INSTAGRAM, lambda t: _sans(t, "Medium"), round(tam * 0.68), largo + tam * 0.3)
     alto = round(tam * 1.7)
     if derecha:
-        x -= round(alto * 0.52) + round(tam * 0.4) + d.textlength(MARCA, font=f)
+        x -= round(alto * 0.52) + round(tam * 0.4) + largo
     ancho = _hoja(d, round(x), y + round(tam * 0.75), alto, color)
     x += ancho + round(tam * 0.4) if ancho else 0
     d.text((x, y), MARCA, font=f, fill=color, anchor="ls")
-    for ch in "NUTRIÓLOGA":
-        d.text((x, y + round(tam * 0.68)), ch, font=f2, fill=color, anchor="ls")
-        x += d.textlength(ch, font=f2) + tam * 0.13
+    d.text((x, y + round(tam * 0.8)), INSTAGRAM, font=f2, fill=color, anchor="ls")
 
 
 def _medidas(d, x, y, ancho, medidas, color, suave):

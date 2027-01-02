@@ -22,13 +22,13 @@ from google.oauth2.service_account import Credentials
 import datos as bd
 import recompensas as rec
 
-if getattr(bd, "VERSION", 0) != 2:  # quedó en memoria una versión vieja: se vuelve a leer el archivo
+if getattr(bd, "VERSION", 0) != 3:  # quedó en memoria una versión vieja: se vuelve a leer el archivo
     bd = importlib.reload(bd)
 if getattr(rec, "VERSION", 0) != 2:  # quedó en memoria una versión vieja: se vuelve a leer el archivo
     rec = importlib.reload(rec)
 try:
     import tarjetas
-    if getattr(tarjetas, "VERSION", 0) != 9:
+    if getattr(tarjetas, "VERSION", 0) != 10:
         tarjetas = importlib.reload(tarjetas)
 except Exception:
     tarjetas = None  # si falta tarjetas.py la app funciona igual, solo sin las tarjetas con foto y calendario
@@ -584,12 +584,22 @@ def eliminar_paciente(pid: str, borrar_pagos: bool) -> dict:
     hojas_paciente = ["Mediciones", "Menus", "Citas", "Registro", "Agua", "Respuestas", "NotasPrivadas"]
     if borrar_pagos:
         hojas_paciente.append("Pagos")
-    return bd.borrar_en_varias([*hojas_paciente, "Pacientes"], lambda t: _igual(t["id_paciente"], pid))
+    cuantas = bd.borrar_en_varias([*hojas_paciente, "Pacientes"], lambda t: _igual(t["id_paciente"], pid))
+    bd.olvidar("archivos")
+    return cuantas
 
 
 def borrar_menu(pid: str, fecha: str):
     """Borra el menú de una paciente con esa fecha_inicio."""
     bd.borrar_si("Menus", lambda t: _igual(t["id_paciente"], pid) & (t["fecha_inicio"].apply(fecha_iso) == fecha))
+
+
+def guardar_menu(pid: str, fecha: str, filas: list):
+    """Si ya existe un menú con esa misma fecha, se reemplaza."""
+    menus = leer("Menus")
+    if not menus.empty and (_igual(menus["id_paciente"], pid) & (menus["fecha_inicio"].apply(fecha_iso) == fecha)).any():
+        borrar_menu(pid, fecha)
+    agregar_filas("Menus", [{"id_paciente": pid, "fecha_inicio": fecha, **f} for f in filas])
 
 
 def idx_paciente(pid: str):
@@ -820,7 +830,7 @@ def mediciones_de(pid: str) -> pd.DataFrame:
     return med.dropna(subset=["fecha"]).sort_values("fecha")
 
 
-# ================================================================ PDFs de Canva (Google Drive)
+# ================================================================ Menús en archivo (subidos aquí o puestos en Google Drive)
 def _pedir_pdfs(sesion, carpeta: str) -> list[dict]:
     """PDFs que la nutrióloga compartió con la cuenta de la app."""
     q = "mimeType='application/pdf' and trashed=false"
@@ -852,19 +862,262 @@ def listar_pdfs(espera: bool = True) -> list[dict]:
     return bd.refrescable("pdfs", lambda: _pedir_pdfs(sesion, carpeta), espera=espera) or []
 
 
+def listar_subidos(espera: bool = True) -> list[dict]:
+    """Los archivos que la nutrióloga subió desde la app."""
+    return bd.refrescable("archivos", bd.archivos, espera=espera) or []
+
+
+MAX_SUBIDA, MAX_GUARDADO, COMODO = 25_000_000, 6_000_000, 2_500_000  # bytes
+
+
+def preparar_archivo(subidos: list) -> bytes:
+    """Un PDF, o una o varias imágenes, convertido en un solo PDF que no pese de más."""
+    from io import BytesIO
+
+    from PIL import Image, ImageOps
+
+    def en_pdf(paginas: list, dpi: int) -> bytes:
+        b = BytesIO()
+        paginas[0].save(b, "PDF", save_all=True, append_images=paginas[1:], resolution=dpi, quality=82)
+        return b.getvalue()
+
+    contenidos = [a.getvalue() for a in subidos]
+    if sum(map(len, contenidos)) > MAX_SUBIDA:
+        raise ValueError("Pesa más de 25 MB. En Canva descárgalo como PDF estándar.")
+    son_pdf = [c[:1024].lstrip().startswith(b"%PDF") for c in contenidos]
+    if any(son_pdf) and len(contenidos) > 1:
+        raise ValueError("Sube un solo PDF, o varias imágenes, pero no los mezcles.")
+    if not son_pdf[0]:
+        paginas = []
+        for a, c in zip(subidos, contenidos):
+            try:
+                img = ImageOps.exif_transpose(Image.open(BytesIO(c))).convert("RGBA")
+            except Exception:
+                raise ValueError(f"No pude abrir {a.name}. Sube un PDF o una imagen JPG o PNG.")
+            img.thumbnail((2000, 2800))
+            hoja = Image.new("RGB", img.size, "white")  # lo transparente queda blanco
+            hoja.paste(img, mask=img.getchannel("A"))
+            paginas.append(hoja)
+        datos = en_pdf(paginas, 150)
+    else:
+        import pymupdf
+
+        datos = contenidos[0]
+        try:
+            doc = pymupdf.open(stream=datos, filetype="pdf")
+            con_clave, hojas = doc.needs_pass, doc.page_count
+        except Exception:
+            raise ValueError("Ese PDF está dañado. Descárgalo otra vez de Canva.")
+        if con_clave:
+            raise ValueError("Ese PDF tiene contraseña. Descárgalo sin contraseña.")
+        if not hojas:
+            raise ValueError("Ese PDF no tiene páginas.")
+        if len(datos) > COMODO and hojas <= 30:  # muy pesado: se rehace más ligero para que abra rápido en el celular
+            paginas = []
+            for pagina in doc:
+                px = pagina.get_pixmap(dpi=150)
+                paginas.append(Image.frombytes("RGB", (px.width, px.height), px.samples))
+            ligero = en_pdf(paginas, 150)
+            datos = ligero if len(ligero) < len(datos) else datos
+    if len(datos) > MAX_GUARDADO:
+        raise ValueError("El archivo es muy pesado. Súbelo con menos páginas o en menor calidad.")
+    return datos
+
+
+def _comida_de_etiqueta(texto: str):
+    t = sin_acentos(texto)
+    for clave, comida in (("agua", "Agua"), ("desayuno", "Desayuno"), ("almuerzo", "Almuerzo"), ("snack", "Colación"),
+                          ("colacion", "Colación"), ("merienda", "Colación"), ("cena", "Cena"), ("comida", "Comida"),
+                          ("indicacion", "Indicaciones"), ("recomendacion", "Indicaciones"), ("nota", "Indicaciones")):
+        if clave in t:
+            return comida
+    return None
+
+
+def _renglones(palabras: list) -> list:
+    """Las palabras de un cuadro, acomodadas por renglón."""
+    lineas = []
+    for w in sorted(palabras, key=lambda w: (w["top"] + w["bottom"]) / 2):
+        medio = (w["top"] + w["bottom"]) / 2
+        if lineas and medio - lineas[-1]["medio"] < 0.5 * (w["bottom"] - w["top"]):
+            lineas[-1]["w"].append(w)
+        else:
+            lineas.append({"medio": medio, "w": [w]})
+    return [sorted(x["w"], key=lambda w: w["x0"]) for x in lineas]
+
+
+def _texto_cuadro(palabras: list) -> str:
+    """Los renglones cortados por el ancho del cuadro se juntan; el título en negritas queda en su propio renglón."""
+    partes, antes = [], None
+    for linea in _renglones(palabras):
+        texto = " ".join(w["text"] for w in linea)
+        negrita = ["bold" in w["fontname"].lower() for w in linea]
+        arriba, abajo = min(w["top"] for w in linea), max(w["bottom"] for w in linea)
+        if antes and arriba - antes["abajo"] > 0.9 * (abajo - arriba):
+            partes.append("\n\n" + texto)
+        elif antes and antes["titulo"] and not any(negrita):
+            partes.append("\n" + texto)
+        else:
+            partes.append((" " if antes else "") + texto)
+        antes = {"abajo": abajo, "titulo": all(negrita) and es_titulo(texto)}
+    return "".join(partes)
+
+
+@st.cache_data(show_spinner="Leyendo el menú…", max_entries=10)
+def leer_menu_pdf(datos: bytes):
+    """
+    Lee el menú semanal que Sofía hace en Canva: días arriba, tiempos de comida a la izquierda.
+    Regresa {"filas", "kcal", "paciente", "fecha", "dudas"}, o None si el PDF no es una tabla con texto.
+    No adivina: lo que no quedó claro va en dudas.
+    """
+    from io import BytesIO
+
+    import pdfplumber
+
+    with pdfplumber.open(BytesIO(datos)) as pdf:
+        pagina, otras = None, 0
+        for pag in pdf.pages[:10]:
+            palabras = pag.extract_words(extra_attrs=["fontname"], x_tolerance_ratio=0.15)
+            dias = {}
+            for w in palabras:
+                d = next((d for d in DIAS if sin_acentos(d) == sin_acentos(w["text"]).strip(".:")), None)
+                if d:
+                    dias.setdefault(d, []).append(w)
+            # El encabezado: los siete días en un mismo renglón
+            fila = next((f for f in ([w0] + [w for d in DIAS[1:] for w in dias.get(d, []) if abs(w["top"] - w0["top"]) < 8]
+                                     for w0 in dias.get("Lunes", [])) if len(f) == 7), None)
+            if not fila:
+                otras += bool(palabras) and pagina is not None
+            elif pagina is None:
+                pagina = (palabras, fila, sorted({tuple(c) for t in pag.find_tables() for c in t.cells}))
+            else:
+                otras += 1
+    if pagina is None:
+        return None
+    palabras, encabezado, cuadros = pagina
+
+    def medio(w):
+        return (w["x0"] + w["x1"]) / 2, (w["top"] + w["bottom"]) / 2
+
+    def dentro(w, c):
+        x, y = medio(w)
+        return c[0] <= x <= c[2] and c[1] <= y <= c[3]
+
+    columnas = {}
+    for d, w in zip(DIAS, encabezado):
+        c = min((c for c in cuadros if dentro(w, c)), key=lambda c: (c[2] - c[0]) * (c[3] - c[1]), default=None)
+        if c is None:
+            return None
+        columnas[d] = c
+    izquierda, fin_cabecera = columnas["Lunes"][0], columnas["Lunes"][3]
+    if len({columnas[d] for d in DIAS}) < 7:
+        return None
+
+    dudas, etiquetas = [], []
+    for c in cuadros:
+        if c[2] <= izquierda + 2 and c[1] >= fin_cabecera - 2:
+            texto = " ".join(w["text"] for linea in _renglones([w for w in palabras if dentro(w, c)]) for w in linea)
+            if texto:
+                etiquetas.append((c, texto, _comida_de_etiqueta(texto)))
+    if sum(1 for e in etiquetas if e[2]) < 2:
+        return None
+    etiquetas.sort(key=lambda e: e[0][1])
+    alto_comida = next((e[0][1] for e in etiquetas if e[2] == "Comida"), None)
+
+    usadas, textos = set(), {}
+    for c, texto, comida in etiquetas:
+        usadas |= {i for i, w in enumerate(palabras) if dentro(w, c)}
+        del_renglon = [(i, w) for i, w in enumerate(palabras) if c[1] <= medio(w)[1] <= c[3] and medio(w)[0] > izquierda]
+        if comida is None:
+            if del_renglon:
+                dudas.append(f"No reconocí el renglón «{texto}», así que no lo pasé.")
+                usadas |= {i for i, _ in del_renglon}
+            continue
+        if comida in ("Agua", "Indicaciones"):
+            usadas |= {i for i, _ in del_renglon}
+            junto = _texto_cuadro([w for _, w in del_renglon])
+            if junto:
+                textos.setdefault((comida, "Todos"), []).append(junto)
+            continue
+        if comida == "Colación":
+            comida = "Colación 1" if alto_comida is None or c[1] < alto_comida else "Colación 2"
+            if alto_comida is None and ("Colación 1", "Lunes") in textos:
+                comida = "Colación 2"
+        if any(k[0] == comida for k in textos):
+            dudas.append(f"Hay más de un renglón de {comida}: los junté. Revísalo.")
+        for q in sorted((q for q in cuadros if q[0] >= izquierda - 2 and q[1] >= c[1] - 2 and q[3] <= c[3] + 2),
+                        key=lambda q: (q[1], q[0])):
+            suyas = [(i, w) for i, w in del_renglon if i not in usadas and dentro(w, q)]
+            if not suyas:
+                continue
+            if any(w["x0"] < q[0] - 3 or w["x1"] > q[2] + 3 for _, w in suyas):
+                dudas.append(f"Un texto de {comida} se sale de su cuadro. Revísalo.")
+            usadas |= {i for i, _ in suyas}
+            t = _texto_cuadro([w for _, w in suyas])
+            for d in DIAS:
+                centro = (columnas[d][0] + columnas[d][2]) / 2
+                if q[0] <= centro <= q[2]:
+                    textos.setdefault((comida, d), []).append(t)
+
+    def junta(pedazos: list) -> str:
+        """El título va pegado a su platillo; lo demás, separado como en los cuadros de Canva."""
+        salida = pedazos[0]
+        for previo, t in zip(pedazos, pedazos[1:]):
+            salida += ("\n" if es_titulo(previo) else "\n\n") + t
+        return salida
+
+    filas, kcal = [], None
+    todo = " ".join(w["text"] for linea in _renglones(palabras) for w in linea)
+    v = re.search(r"kcal[^\d]{0,20}(\d[\d,]{2,5})", todo, re.I)
+    if v:
+        kcal = int(v.group(1).replace(",", ""))
+    for comida in [*ORDEN_COMIDAS, "Agua"]:
+        por_dia = {d: junta(t) for (x, d), t in textos.items() if x == comida}
+        if not por_dia:
+            continue
+        faltan = [d.lower() for d in DIAS if d not in por_dia] if "Todos" not in por_dia else []
+        if faltan:
+            dudas.append(f"{comida}: no encontré nada para {', '.join(faltan)}.")
+        if len(por_dia) == 7 and len(set(por_dia.values())) == 1:
+            por_dia = {"Todos": por_dia["Lunes"]}
+        for d in ["Todos", *DIAS]:
+            if d in por_dia:
+                filas.append({"dia": d, "comida": comida, "titulo": "", "platillo": por_dia[d], "notas": "",
+                              "gusto": "", "kcal_dia": kcal or ""})
+    sueltas = [w["text"] for i, w in enumerate(palabras) if i not in usadas and medio(w)[1] > fin_cabecera]
+    if sueltas:
+        dudas.append("Esto no supe dónde ponerlo: «" + " ".join(sueltas)[:200] + "».")
+    if otras:
+        dudas.append("El PDF tiene más páginas. Solo leí la primera tabla.")
+    if not kcal:
+        dudas.append("No encontré las kcal diarias.")
+    if not any(f["comida"] not in ("Agua", "Indicaciones") for f in filas):
+        return None
+    arriba = [linea for linea in _renglones([w for w in palabras if medio(w)[1] < fin_cabecera])]
+    cabecera = "  ".join(" ".join(w["text"] for w in linea) for linea in arriba)
+    nombre = re.search(r"Paciente:\s*(.+?)(?=\s+(?:Edad|Peso|Altura|Kcal)\b|\s{2}|$)", cabecera, re.I)
+    fecha = re.search(r"\b(\d{1,2})\s+(?:de\s+)?([a-záéíóú]+)\s+(?:de\s+)?(20\d\d)\b", cabecera, re.I)
+    return {"filas": filas, "kcal": kcal, "dudas": dudas, "paciente": nombre.group(1).strip() if nombre else "",
+            "fecha": " ".join(fecha.groups()).lower() if fecha else ""}
+
+
 def normalizar_nombre(texto) -> str:
     return re.sub(r"[^a-z0-9]+", " ", sin_acentos(texto)).strip()
 
 
 def pdf_de(pid: str, nombre: str):
-    """El PDF más reciente cuyo nombre empiece con el código (P001 ...) o con el
-    nombre completo de la paciente seguido de la fecha (ALMA EDITH AGUIRRE. 10 octubre...)."""
+    """El más reciente entre el que subieron en la app y los de Drive cuyo nombre empiece con el código
+    (P001 ...) o con el nombre completo de la paciente seguido de la fecha (ALMA EDITH AGUIRRE. 10 octubre...)."""
     try:
         archivos = listar_pdfs()
     except Exception:
-        return None
+        archivos = []
     n_nombre, n_id = normalizar_nombre(nombre), pid.lower()
-    propios = []
+    try:
+        propios = [{"id": "app:" + a["clave"], "name": a["nombre"], "modifiedTime": a["subido"]}
+                   for a in listar_subidos() if a["id_paciente"] == pid]
+    except Exception:
+        propios = []
     for a in archivos:
         n = normalizar_nombre(a["name"].removesuffix(".pdf"))
         por_id = n.split(" ")[0] == n_id
@@ -877,6 +1130,8 @@ def pdf_de(pid: str, nombre: str):
 
 @st.cache_data(ttl=3600, max_entries=40, show_spinner="Cargando PDF…")
 def descargar_pdf(file_id: str, modificado: str) -> bytes:
+    if file_id.startswith("app:"):
+        return bd.leer_archivo(file_id.removeprefix("app:"))
     r = drive().get(
         f"https://www.googleapis.com/drive/v3/files/{file_id}",
         params={"alt": "media", "supportsAllDrives": True},
@@ -894,7 +1149,13 @@ def pdf_a_imagenes(datos: bytes) -> list[bytes]:
 
 
 def mostrar_pdf(archivo: dict, clave: str):
-    datos = descargar_pdf(archivo["id"], archivo["modifiedTime"])
+    try:
+        datos = descargar_pdf(archivo["id"], archivo["modifiedTime"])
+    except Exception:
+        bd.olvidar("archivos")
+        bd.olvidar("pdfs")
+        st.error("No se pudo abrir el archivo. Inténtalo otra vez en un momento.")
+        return
     try:
         for img in pdf_a_imagenes(datos):
             st.image(img, width="stretch")
@@ -1536,7 +1797,8 @@ def lista_super(m: pd.DataFrame) -> tuple[dict, bool]:
             for _, f in items_de(m, dia, comida).iterrows():
                 for linea in "\n".join([f["platillo"], f["notas"]]).splitlines():
                     linea = linea.strip()
-                    plano = re.sub(r"[*•]", " ", sin_acentos(linea))
+                    con_espacio = re.sub(r"(\d)([½⅓⅔¼¾])", r"\1 \2", linea)  # "1½" -> "1 ½"
+                    plano = re.sub(r"[*•]|\baprox\w*\.?", " ", sin_acentos(con_espacio).replace("⁄", "/"))
                     if re.search(r"\b(?:libre|elige)\b", plano):
                         libres = True
                     if not linea or es_titulo(linea):
@@ -4065,6 +4327,102 @@ def elegir_paciente(pacientes: pd.DataFrame, clave: str, etiqueta_fija: bool = F
     return pid
 
 
+def subir_menu(pid: str, nombre_pac: str):
+    """Subir el menú ya hecho (PDF o imágenes) para que el paciente lo vea tal cual."""
+    aviso = st.session_state.pop("aviso_archivo", None)
+    if aviso:
+        st.success(aviso)
+    vuelta = st.session_state.get("vuelta_archivo", 0)  # al guardar cambia, para que el cuadro quede vacío
+    subidos = st.file_uploader(
+        f"Sube el menú de {nombre_pac}", type=["pdf", "png", "jpg", "jpeg"], accept_multiple_files=True,
+        key=f"archivo_menu_{pid}_{vuelta}", help="Si es tu PDF de Canva, la app lee el menú. Las imágenes se guardan solo como archivo.")
+    leido, como_menu, inicio = None, False, None
+    if len(subidos or []) == 1 and subidos[0].name.lower().endswith(".pdf"):
+        try:
+            leido = leer_menu_pdf(subidos[0].getvalue())
+        except Exception:
+            leido = None
+        if leido is None:
+            st.info("No pude leer este PDF como tabla, así que se guardará solo como archivo.")
+    if leido:
+        suyo, elegido = set(normalizar_nombre(leido["paciente"]).split()), set(normalizar_nombre(nombre_pac).split())
+        if suyo and elegido and not (suyo <= elegido or elegido <= suyo):
+            st.warning(f"El archivo dice **{leido['paciente']}** y lo vas a guardar a **{nombre_pac}**. Revisa que sea el correcto.")
+        como_menu = st.radio(
+            "¿Cómo lo guardo?", ["Como menú de la app", "Solo el archivo"], horizontal=True, key=f"como_archivo_{pid}_{vuelta}",
+        ) != "Solo el archivo"
+        if como_menu:
+            st.caption("El paciente podrá marcar sus comidas y tendrá su lista del súper. Si hay que corregir algo, "
+                       "después de guardarlo lo cambias en **Capturar menú**.")
+            if leido["dudas"]:
+                st.warning("Revisa esto:\n" + "\n".join(f"- {d}" for d in leido["dudas"]))
+            st.markdown("**Así lo leí. Compáralo con tu PDF:**")
+            st.html(menu_semana_html(pd.DataFrame(leido["filas"])))
+            inicio = st.date_input("Vigente a partir de", value=ahora_mx().date(), format="DD/MM/YYYY",
+                                   key=f"inicio_archivo_{pid}_{vuelta}",
+                                   help=f"El PDF dice {leido['fecha']}." if leido["fecha"] else None)
+    if subidos and st.button(f"Guardar menú de {nombre_pac}", type="primary", width="stretch", key=f"guardar_archivo_{pid}"):
+        try:
+            with st.spinner("Guardando…"):
+                if como_menu:
+                    guardar_menu(pid, str(inicio), leido["filas"])
+                    try:  # el archivo anterior ya no corresponde a este menú
+                        for a in listar_subidos():
+                            if a["id_paciente"] == pid:
+                                bd.borrar_archivo(a["clave"])
+                    except Exception:
+                        pass
+                else:
+                    datos = preparar_archivo(subidos)
+                    nombre = re.sub(r"\.(pdf|png|jpe?g)$", "", subidos[0].name, flags=re.I)[:120] + ".pdf"
+                    bd.guardar_archivo(pid, nombre, datos)
+        except ValueError as e:
+            st.error(str(e))
+        except Exception:
+            st.error("No se pudo guardar. Revisa tu conexión e inténtalo otra vez.")
+        else:
+            bd.olvidar("archivos")
+            st.session_state["vuelta_archivo"] = vuelta + 1
+            if como_menu:  # para que Capturar menú muestre el nuevo
+                st.session_state[f"ronda_menu_{pid}"] = st.session_state.get(f"ronda_menu_{pid}", 0) + 1
+            st.session_state["aviso_archivo"] = (
+                f"Listo. {nombre_pac} ya puede ver su menú." if not como_menu or inicio <= ahora_mx().date()
+                else f"Listo. El menú de {nombre_pac} empieza el {inicio:%d/%m/%Y}.")
+            st.rerun()
+
+    archivo = pdf_de(pid, nombre_pac)
+    if archivo:
+        fecha_mod = pd.to_datetime(archivo["modifiedTime"]).tz_convert("America/Mexico_City")
+        with st.container(border=True):
+            st.markdown(f"**El paciente ve este archivo**  \n{archivo['name']} · {fecha_mod:%d/%m/%Y}")
+            if st.toggle("Ver archivo", key=f"ver_archivo_{pid}"):
+                mostrar_pdf(archivo, f"pdf_admin_{pid}")
+            if archivo["id"].startswith("app:"):
+                with st.expander("Quitar este archivo"):
+                    st.caption("El paciente dejará de verlo.")
+                    if st.button("Sí, quitarlo", key=f"quitar_archivo_{pid}"):
+                        try:
+                            bd.borrar_archivo(archivo["id"].removeprefix("app:"))
+                        except Exception:
+                            st.error("No se pudo quitar. Inténtalo otra vez.")
+                        else:
+                            bd.olvidar("archivos")
+                            st.session_state["aviso_archivo"] = "Archivo quitado."
+                            st.rerun()
+    with st.expander("También puedes usar Google Drive"):
+        correo_app = st.secrets["gcp_service_account"]["client_email"]
+        st.markdown(
+            f"""1. Pon el PDF en tu carpeta de menús de Drive, compartida (como Lector) con: `{correo_app}`
+2. El nombre debe empezar con el **nombre completo** del paciente (*{nombre_pac or "NOMBRE"}. 10 octubre 2026*)
+o con su **código** (*{pid} 10 octubre 2026*).
+
+Si hay uno aquí y otro en Drive, el paciente ve el más reciente."""
+        )
+        if st.button("🔄 Buscar PDFs nuevos", key=f"buscar_pdf_{pid}"):
+            bd.olvidar("pdfs")
+            st.rerun()
+
+
 @st.fragment  # escribir o marcar un cuadro solo recarga esta parte
 def captura_menu(pid: str, nombre_pac: str, pacientes: pd.DataFrame):
     if bd.fallo("panel"):
@@ -4140,12 +4498,7 @@ def captura_menu(pid: str, nombre_pac: str, pacientes: pd.DataFrame):
         if not filas:
             st.error("El menú está vacío.")
         else:
-            # Si ya existe un menú con esa misma fecha, se reemplaza
-            if (todos["fecha_iso"] == str(inicio)).any():
-                borrar_menu(pid, str(inicio))
-            agregar_filas("Menus", [
-                {"id_paciente": pid, "fecha_inicio": str(inicio), **f} for f in filas
-            ])
+            guardar_menu(pid, str(inicio), filas)
             st.session_state[f"ronda_menu_{pid}"] = ronda + 1  # recargar los cuadros
             st.toast("Menú guardado ✅")
             st.rerun()
@@ -4196,6 +4549,7 @@ def panel_nutriologa():
         if st.button("🔄", key="actualizar_panel", help="Volver a leer los datos del Google Sheet"):
             for hoja_n in ["Pacientes", "Mediciones", "Menus", "Horarios", "Citas", *HOJAS_NUEVAS]:
                 invalidar(hoja_n)
+            bd.olvidar("archivos")
             st.toast("Datos actualizados")
             st.rerun()
     with col_salir:
@@ -4607,35 +4961,13 @@ def panel_nutriologa():
         pid = elegir_paciente(pacientes, "pac_menu", etiqueta_fija=True)
         if pid:
             nombre_pac = str(nombres.get(pid, ""))
-            sub_captura, sub_pdf = st.tabs(["✏️ Capturar menú", "📄 PDF de Canva"])
+            sub_captura, sub_pdf = st.tabs(["✏️ Capturar menú", "📎 Subir archivo"])
 
             with sub_captura:
                 captura_menu(pid, nombre_pac, pacientes)
 
             with sub_pdf:
-                archivo = pdf_de(pid, nombre_pac)
-                if archivo:
-                    fecha_mod = pd.to_datetime(archivo["modifiedTime"]).tz_convert("America/Mexico_City")
-                    st.success(
-                        f"El paciente ve: **{archivo['name']}** (subido el {fecha_mod:%d/%m/%Y})"
-                    )
-                    with st.expander("Ver PDF"):
-                        mostrar_pdf(archivo, f"pdf_admin_{pid}")
-                else:
-                    st.info("No encontré un PDF para este paciente.")
-
-                correo_app = st.secrets["gcp_service_account"]["client_email"]
-                with st.expander("¿Cómo subir un PDF?"):
-                    st.markdown(
-                        f"""1. En Canva: *Compartir → Descargar (PDF)*, o *Guardar en Google Drive*.
-2. Ponlo en tu carpeta de Drive de menús, compartida (como Lector) con: `{correo_app}`
-3. El nombre debe empezar con el **nombre completo** del paciente
-(*{nombre_pac or "NOMBRE"}. 10 octubre 2026*) o con su **código** (*{pid} 10 octubre 2026*).
-4. El paciente ve siempre el más reciente."""
-                    )
-                if st.button("🔄 Buscar PDFs nuevos", key=f"buscar_pdf_{pid}"):
-                    bd.olvidar("pdfs")
-                    st.rerun()
+                subir_menu(pid, nombre_pac)
 
     # ---------------------------------------------------------- Pagos
     with tab_pagos:
@@ -4663,6 +4995,7 @@ else:
     bd.precargar()  # mientras escriben su contraseña, los datos ya vienen en camino
     try:
         listar_pdfs(espera=False)
+        listar_subidos(espera=False)
     except Exception:
         pass
     pantalla_login()
